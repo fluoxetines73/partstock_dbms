@@ -4,10 +4,16 @@ const { randomBytes } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
 const path = require('node:path');
-const { demoSku, runStockCases } = require('../stock-ucs/cases.js');
+const { demoSku, runStockCases, validThreshold, businessFailure } = require('../stock-ucs/cases.js');
 const { stockOperations } = require('./stock-operations.cjs');
+const { runLockCases } = require('./lock-cases.cjs');
 
 async function runMysql(root, checks) {
+  function check(id, actual, expected) {
+    const passed = JSON.stringify(actual) === JSON.stringify(expected);
+    checks.push({ id, scope: 'mysql-integration', actual, expected, passed });
+    assert.ok(passed, id + ': ' + JSON.stringify(actual));
+  }
   const e = process.env;
   assert.equal(e.LAB_MYSQL_HOST, '127.0.0.1');
   assert.equal(e.LAB_MYSQL_PORT, '3308');
@@ -31,13 +37,16 @@ async function runMysql(root, checks) {
     await admin.query('CREATE DATABASE ' + schema);
     owned = true;
     await admin.query('USE ' + schema);
-    await applyMigrations(admin);
+    const migrations = await applyMigrations(admin);
+    check('mysql.004 migration and repeat setup', [migrations.includes('004_inventory_low_threshold.sql'),
+      await applyMigrations(admin)], [true, []]);
     for (const name of ['001_catalogs','002_products_suppliers','003_inventory_documents']) {
       await admin.query(readFileSync(path.join(root,'database/seed',name+'.sql'),'utf8'));
     }
     await admin.query(readFileSync(path.join(__dirname,'stock-ucs-schema.sql'),'utf8'));
-    const [[meta]] = await admin.query("SELECT VERSION() AS version, @@transaction_isolation AS default_isolation, (SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='inventory') AS engine");
+    const [[meta]] = await admin.query("SELECT VERSION() AS version, @@transaction_isolation AS default_isolation, @@innodb_deadlock_detect AS deadlock_detection, (SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='inventory') AS engine");
     assert.equal(meta.engine, 'InnoDB');
+    assert.equal(Number(meta.deadlock_detection), 1, 'Lock cases require innodb_deadlock_detect=ON');
     pool = mysql.createPool({ ...options, database: schema, connectionLimit: 6 });
     app = createDatabase({ ...options, database: schema, connectionLimit: 5 });
     const conn = c => ({
@@ -60,11 +69,27 @@ async function runMysql(root, checks) {
       },
     };
     let product;
+    const thresholdChanges = [];
     const ops = Object.assign(stockOperations(context), {
+      async setThreshold(sku, threshold) {
+        if (!validThreshold(threshold)) throw businessFailure('INVALID_THRESHOLD');
+        const [[before]] = await admin.query(
+          'SELECT CAST(id AS CHAR) AS id FROM products WHERE sku=?', [sku]);
+        const snapshot = () => admin.query(
+          'SELECT quantity_on_hand AS quantity, (SELECT COUNT(*) FROM stock_movements WHERE product_id=?) AS movements FROM inventory WHERE product_id=?',
+          [before.id, before.id]).then(([rows]) => rows[0]);
+        const prior = await snapshot();
+        const configured = await app.products.setLowThreshold(before.id, threshold);
+        assert.ok(configured, 'Product must have an inventory row');
+        assert.equal(configured.low_threshold, threshold);
+        thresholdChanges.push({ sku, threshold, before: prior, after: await snapshot() });
+      },
       async newProduct() {
         const [[p]] = await admin.query("SELECT category_id,brand_id FROM products WHERE sku='RAM-KIN-08'");
         product = await app.products.create({ sku:demoSku,name:'E concurrency demo',category_id:String(p.category_id),
           brand_id:String(p.brand_id),selling_price:1000 });
+        const [[initial]] = await admin.query('SELECT quantity_on_hand,low_threshold FROM inventory WHERE product_id=?', [product.id]);
+        check('mysql.02+10 new product defaults', initial, { quantity_on_hand: 0, low_threshold: null });
       },
       async receive(n) {
         const [[s]] = await admin.query("SELECT id FROM suppliers WHERE name='Nha cung cap mau A'");
@@ -81,7 +106,20 @@ async function runMysql(root, checks) {
       saleState: async order => (await app.sales.get(order.id)).status,
     });
     await runStockCases(ops,checks);
-    return { ...meta, reader:'REPEATABLE READ, consistent snapshot', schema, writers:'UC02/04/07/08 application stores' };
+    check('mysql.10 threshold changes preserve stock and ledger',
+      thresholdChanges.map(row => [row.before.quantity, row.before.movements]),
+      thresholdChanges.map(row => [row.after.quantity, row.after.movements]));
+    const alerts = await app.queries.stockAlerts();
+    const normalize = rows => rows.map(row => [row.sku, Number(row.quantity_on_hand),
+      Number(row.low_threshold), Number(row.low_threshold) - Number(row.quantity_on_hand)])
+      .sort((a, b) => b[3] - a[3] || a[0].localeCompare(b[0]));
+    const [[unconfigured]] = await admin.query('SELECT COUNT(*) AS n FROM inventory WHERE low_threshold IS NULL');
+    check('mysql.10 application alerts match snapshot query',
+      [normalize(alerts.alerts), alerts.unconfigured.length],
+      [await ops.read(reader => reader.lowList()), Number(unconfigured.n)]);
+    await runLockCases(pool, inTransaction, check);
+    return { ...meta, reader:'REPEATABLE READ, consistent snapshot', schema,
+      writers:'UC02/04/07/08/10 application stores', thresholdChanges };
   } finally {
     try {
       if (app) await app.close();
