@@ -130,12 +130,32 @@ async function main() {
       sku: 'RAM-TEST-01', name: 'RAM kiểm thử', category_id: seedProduct.category_id,
       brand_id: seedProduct.brand_id, selling_price: 450000, specifications: { capacity_gb: 8 },
     };
+
+    const inventorySnapshotSql = 'SELECT product_id, quantity_on_hand FROM inventory ORDER BY product_id';
+    const [inventoryBeforeFailure] = await admin.query(inventorySnapshotSql);
+    // Bound trigger cleanup if a regression leaves the transaction open.
+    await admin.query('SET SESSION lock_wait_timeout = 5');
+    await admin.query(`
+      CREATE TRIGGER test_fail_initial_inventory BEFORE INSERT ON inventory FOR EACH ROW
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'UC02 test: initial inventory insert failed'`);
+    try {
+      const failure = await request('/products', 500, 'POST', productInput);
+      assert.equal(failure.error.code, 'INTERNAL_ERROR');
+      const [remainingProducts] = await admin.execute('SELECT id FROM products WHERE sku = ?', [productInput.sku]);
+      assert.deepEqual(remainingProducts, [], 'Failed inventory insert must roll back the product insert');
+      const [inventoryAfterFailure] = await admin.query(inventorySnapshotSql);
+      assert.deepEqual(inventoryAfterFailure, inventoryBeforeFailure, 'Failed product creation must leave inventory unchanged');
+    } finally {
+      await admin.query('DROP TRIGGER test_fail_initial_inventory');
+    }
+    console.log('PASS: failed initial inventory insert rolls back product creation and leaves inventory unchanged.');
+
     const product = await request('/products', 201, 'POST', productInput);
     assert.match(product.id, /^[1-9]\d*$/);
     assert.deepEqual(product, { id: product.id, status: 'ACTIVE', low_threshold: null, ...productInput });
     const [inventory] = await admin.execute('SELECT quantity_on_hand FROM inventory WHERE product_id = ?', [product.id]);
     assert.deepEqual(inventory, [{ quantity_on_hand: 0 }]);
-    console.log('PASS: POST /api/products creates exactly one inventory row with quantity 0.');
+    console.log('PASS: retrying POST /api/products with the same SKU creates exactly one inventory row with quantity 0.');
     const productPath = '/products/' + product.id;
     assert.deepEqual(await request(productPath + '/low-threshold', 200, 'PUT', { low_threshold: 9 }),
       { product_id: product.id, low_threshold: 9 });
