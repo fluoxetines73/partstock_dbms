@@ -2,6 +2,16 @@
 
 Bộ tích hợp trong `mysql/`, `mongodb/` và `stock-ucs/` chạy cùng 32 kiểm tra trên MySQL và MongoDB. Bắt đầu tại thư mục có `compose.local.yaml`. Bản ZIP mới đã chứa toàn bộ source. Nếu đang làm trên checkout của nhóm, thư mục `experiments/concurrency/` chứa cả mã mới và bộ demo cũ. Báo cáo kết quả và đầu việc của từng thành viên nằm trong [báo cáo Concurrency](Bao_cao_concurrency.md).
 
+Bộ chạy MySQL gọi npm run build --prefix backend theo package.json trước khi mở database lab. Nếu build lỗi, JSON ghi rõ lỗi biên dịch. Khi thiếu dependency, chạy npm ci --prefix backend.
+
+Lượt chạy trên máy Hải ngày 28/11 đạt **MySQL 38/38 và MongoDB 32/32**. [Kết quả đầy đủ](evidence/2026-11-28/uc-all-2026-11-28T12-02-27-877Z-0f2e20.json)
+
+## Điều kiện nghiệm thu source hiện tại
+
+MySQL chạy 32 ca nghiệp vụ chung và 6 ca riêng về migration 004, UC10 của ứng dụng và deadlock, tổng 38 ca. MongoDB chạy 32 ca chung. Mã scope mysql-integration phân biệt các ca riêng trong JSON. PASS ở chế độ all yêu cầu mọi ca đều đạt và 32 mã ca chung trùng nhau giữa hai hệ.
+
+Hai ca khóa cần InnoDB bật innodb_deadlock_detect. Để chạy lại riêng từng hệ, dùng stock-ucs mysql --save hoặc stock-ucs mongodb --save. Thí nghiệm khóa dùng bảng tạm trong database ngẫu nhiên mới của lab.
+
 ## Mã nguồn theo hệ quản trị
 
 - MySQL: [bộ chạy](mysql/stock-ucs.cjs), [nghiệp vụ kho](mysql/stock-operations.cjs), [schema lab](mysql/stock-ucs-schema.sql). Bộ chạy dùng lại store UC02/04/07/08 trong backend.
@@ -37,7 +47,7 @@ Ngày 22/11, MySQL 8.4.13 và MongoDB 8.0.34 đều đạt 32/32 trên Mac của
 
 | Hạng mục | Thiết kế |
 |---|---|
-| Dữ liệu ban đầu | MySQL nạp migration/seed 001–003 lên database ngẫu nhiên mới `partstock_e_*` trong dịch vụ `mysql-lab` tại `127.0.0.1:3308`. `fixture.json` tái hiện 5 SKU và 7 biến động tương ứng cho MongoDB và bản đối chiếu. |
+| Dữ liệu ban đầu | MySQL nạp migration 001–004 và seed 001–003 lên database ngẫu nhiên mới `partstock_e_*` trong dịch vụ `mysql-lab` tại `127.0.0.1:3308`. `fixture.json` tái hiện 5 SKU và 7 biến động tương ứng cho MongoDB và bản đối chiếu. |
 | Tạo dữ liệu giao dịch | MySQL gọi trực tiếp các store sản phẩm, nhập và bán của ứng dụng. MongoDB dùng collection theo tiền tố riêng, phiếu có dòng nhúng, tồn và sổ biến động tách collection. Cả hai tạo thêm SKU `E-COUNT-01`. |
 | UC09 | Kiểm tra mã chứng từ, số dư theo `[từ, đến)`, bộ lọc loại biến động, kỳ rỗng và kỳ sai. Đọc lại cùng snapshot trong khi phiên khác commit bán hàng. |
 | UC10 | Kiểm tra dưới/bằng/trên ngưỡng, ngưỡng bằng 0, thiếu cấu hình, ngưỡng sai và danh sách rỗng. Theo dõi một SKU bật/tắt cảnh báo khi bán/hủy. |

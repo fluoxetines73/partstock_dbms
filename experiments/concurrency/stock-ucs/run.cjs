@@ -59,12 +59,27 @@ async function run(target) {
       if (!fs.existsSync(envFile)) throw unavailable('Missing .env.docker for the local mysql-lab.');
       process.loadEnvFile(envFile);
       const backend=createRequire(path.join(root,'backend/package.json'));
-      try { backend.resolve('mysql2/promise'); backend.resolve('./dist/db.js'); }
-      catch (_) { throw unavailable('Install the locked backend dependencies and build backend first.'); }
+      try {
+        backend.resolve('mysql2/promise');
+      } catch (_) { throw unavailable('Run npm ci --prefix backend to install the locked dependencies.'); }
+      const buildCommand = process.platform === 'win32' ? 'cmd.exe' : 'npm';
+      const buildArgs = process.platform === 'win32'
+        ? ['/d', '/s', '/c', 'npm run build --prefix backend']
+        : ['run', 'build', '--prefix', 'backend'];
+      const build = spawnSync(buildCommand, buildArgs, {
+        cwd: root, encoding: 'utf8', timeout: 120000,
+      });
+      if (build.status !== 0) {
+        throw new Error('Backend build failed: ' +
+          (build.error?.message || [build.stdout, build.stderr].filter(Boolean).join('\n')));
+      }
       environment=await runMysql(root,checks);
     } else if (target==='mongodb') environment=runMongo(checks);
     else environment=await require('./reference.cjs').runReference(checks);
-    if (!checks.length || checks.some(c=>!c.passed)) throw new Error('Incomplete checks');
+    const commonChecks = checks.filter(check => check.scope !== 'mysql-integration');
+    const integrationChecks = checks.filter(check => check.scope === 'mysql-integration');
+    if (commonChecks.length !== 32 || checks.some(check => !check.passed) ||
+        (target === 'mysql' && integrationChecks.length !== 6)) throw new Error('Incomplete checks');
     return {target,status:'PASS',environment,checks};
   } catch(error) {
     const missing=error.code==='ENV_UNAVAILABLE' || (!checks.length && error.code==='ECONNREFUSED');
@@ -81,10 +96,10 @@ async function main() {
   for(const target of (mode==='all'?['mysql','mongodb']:[mode])) runs.push(await run(target));
   let status=runs.some(r=>r.status==='FAIL')?'FAIL':runs.some(r=>r.status!=='PASS')?'INCOMPLETE':'PASS';
   if(mode==='all' && status==='PASS') {
-    const ids=r=>r.checks.map(c=>c.id);
+    const ids=r=>r.checks.filter(c=>c.scope!=='mysql-integration').map(c=>c.id);
     if(JSON.stringify(ids(runs[0]))!==JSON.stringify(ids(runs[1]))) status='FAIL';
   }
-  const report={suite:'PartStock E | UC09, UC10, UC12',mode,started,finished:new Date().toISOString(),status,runs};
+  const report={suite:'PartStock E | UC09, UC10, UC12',suiteVersion:'2026-11-28',mode,started,finished:new Date().toISOString(),status,runs};
   const body=JSON.stringify(report,null,2)+'\n';
   if(option==='--save') {
     const dir=path.join(root,'role-e-results');

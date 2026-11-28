@@ -1,0 +1,22 @@
+{
+  "suite": "PartStock E | UC09, UC10, UC12",
+  "suiteVersion": "2026-11-28",
+  "mode": "all",
+  "started": "2026-11-28T11:47:24.937Z",
+  "finished": "2026-11-28T11:47:24.940Z",
+  "status": "INCOMPLETE",
+  "runs": [
+    {
+      "target": "mysql",
+      "status": "NOT_RUN",
+      "error": "Missing .env.docker for the local mysql-lab.",
+      "checks": []
+    },
+    {
+      "target": "mongodb",
+      "status": "NOT_RUN",
+      "error": "Docker Compose v2 is unavailable.",
+      "checks": []
+    }
+  ]
+}
