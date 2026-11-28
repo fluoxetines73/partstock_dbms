@@ -1,0 +1,695 @@
+Chạy lúc 2026-11-27T04:56:21.089Z bằng experiments/transactions/dbeaver/lab.cjs verify.
+Log thô, sinh tự động. Kết quả của chính các file kịch bản trong thư mục này, chạy theo thứ tự bên dưới, không reset giữa các ca.
+MySQL: 127.0.0.1:3308, database partstock_txdemo, user partstock_lab, hai kết nối như hai tab DBeaver.
+
+===== B-quan-sat.sql  (phiên A = kết nối 166, phiên B = kết nối 167) =====
+
+-- [B: ]
+B> SELECT DATABASE() AS db, CONNECTION_ID() AS phien, @@autocommit AS autocommit
+   db               | phien | autocommit
+   -----------------+-------+-----------
+   partstock_txdemo | 167   | 1         
+B> SELECT p.sku, p.status, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id ORDER BY p.sku
+   sku          | status       | quantity_on_hand
+   -------------+--------------+-----------------
+   RAM-KIN-08   | ACTIVE       | 8               
+   RAM-KIN-16   | ACTIVE       | 5               
+   SSD-KIN-500  | ACTIVE       | 8               
+   SSD-SAM-1000 | ACTIVE       | 4               
+   SSD-SAM-500  | DISCONTINUED | 0               
+B> SELECT 'NHAP' AS loai, code, status, confirmed_at, NULL AS cancelled_at FROM purchase_receipts UNION ALL SELECT 'BAN', code, status, confirmed_at, cancelled_at FROM sales_orders ORDER BY loai, code
+   loai | code               | status    | confirmed_at            | cancelled_at           
+   -----+--------------------+-----------+-------------------------+------------------------
+   BAN  | DB-20261105-000001 | CONFIRMED | 2026-11-05 10:00:00.000 | NULL                   
+   BAN  | DB-20261106-000002 | CANCELLED | 2026-11-06 11:00:00.000 | 2026-11-07 15:00:00.000
+   BAN  | DB-20261110-000003 | DRAFT     | NULL                    | NULL                   
+   NHAP | PN-20261101-000001 | CONFIRMED | 2026-11-01 09:30:00.000 | NULL                   
+B> SELECT movement_type, COUNT(*) AS so_dong, SUM(quantity_delta) AS tong_delta FROM stock_movements GROUP BY movement_type ORDER BY movement_type
+   movement_type | so_dong | tong_delta
+   --------------+---------+-----------
+   IMPORT        | 4       | 27        
+   SALE          | 2       | -3        
+   SALE_CANCEL   | 1       | 1         
+B> SELECT o.code, o.status, p.sku, l.unit_price AS gia_dong, p.selling_price AS gia_hien_hanh FROM sales_order_lines l JOIN sales_orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id ORDER BY o.code, p.sku
+   code               | status    | sku         | gia_dong | gia_hien_hanh
+   -------------------+-----------+-------------+----------+--------------
+   DB-20261105-000001 | CONFIRMED | RAM-KIN-08  | 420000   | 420000       
+   DB-20261106-000002 | CANCELLED | SSD-KIN-500 | 990000   | 990000       
+   DB-20261110-000003 | DRAFT     | RAM-KIN-16  | 790000   | 790000       
+B> SELECT p.sku, i.quantity_on_hand, COALESCE(SUM(m.quantity_delta), 0) AS tong_bien_dong FROM inventory i JOIN products p ON p.id = i.product_id LEFT JOIN stock_movements m ON m.product_id = i.product_id GROUP BY p.sku, i.quantity_on_hand HAVING i.quantity_on_hand <> tong_bien_dong
+   (0 dòng)
+B> SELECT o.code, o.status, p.sku, COALESCE(SUM(m.movement_type = 'SALE'), 0) AS so_sale, COALESCE(SUM(m.movement_type = 'SALE_CANCEL'), 0) AS so_huy FROM sales_order_lines l JOIN sales_orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id LEFT JOIN stock_movements m ON m.sales_order_line_id = l.id GROUP BY l.id, o.code, o.status, p.sku HAVING NOT ((o.status = 'DRAFT' AND so_sale = 0 AND so_huy = 0) OR (o.status = 'CONFIRMED' AND so_sale = 1 AND so_huy = 0) OR (o.status = 'CANCELLED' AND so_sale = 1 AND so_huy = 1))
+   (0 dòng)
+B> SHOW PROCESSLIST
+   Id  | User          | Host             | db               | Command | Time | State | Info            
+   ----+---------------+------------------+------------------+---------+------+-------+-----------------
+   166 | partstock_lab | 172.19.0.1:38258 | partstock_txdemo | Sleep   | 0    |       | NULL            
+   167 | partstock_lab | 172.19.0.1:38262 | partstock_txdemo | Query   | 0    | init  | SHOW PROCESSLIST
+
+===== T0-kiem-tra.sql  (phiên A = kết nối 168, phiên B = kết nối 169) =====
+
+-- [A: thông tin phiên A]
+A> SELECT DATABASE() AS db, CURRENT_USER() AS user_name, CONNECTION_ID() AS phien, VERSION() AS version, @@autocommit AS autocommit, @@transaction_isolation AS isolation, @@innodb_flush_log_at_trx_commit AS flush_log_at_commit
+   db               | user_name       | phien | version | autocommit | isolation       | flush_log_at_commit
+   -----------------+-----------------+-------+---------+------------+-----------------+--------------------
+   partstock_txdemo | partstock_lab@% | 168   | 8.4.13  | 1          | REPEATABLE-READ | 1                  
+
+-- [B: CONNECTION_ID phải khác phiên A, autocommit phải bằng 1]
+B> SELECT DATABASE() AS db, CONNECTION_ID() AS phien, @@autocommit AS autocommit
+   db               | phien | autocommit
+   -----------------+-------+-----------
+   partstock_txdemo | 169   | 1         
+
+-- [B: tồn kho sau reset là 8, 5, 8, 4 và 0 (SSD-SAM-500 đã ngừng kinh doanh)]
+B> SELECT p.sku, p.status, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id ORDER BY p.sku
+   sku          | status       | quantity_on_hand
+   -------------+--------------+-----------------
+   RAM-KIN-08   | ACTIVE       | 8               
+   RAM-KIN-16   | ACTIVE       | 5               
+   SSD-KIN-500  | ACTIVE       | 8               
+   SSD-SAM-1000 | ACTIVE       | 4               
+   SSD-SAM-500  | DISCONTINUED | 0               
+
+-- [B: I1, tồn không âm. Rỗng là đúng.]
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE i.quantity_on_hand < 0
+   (0 dòng)
+
+-- [B: I2, tồn bằng tổng sổ biến động. Rỗng là đúng.]
+B> SELECT p.sku, i.quantity_on_hand, COALESCE(SUM(m.quantity_delta), 0) AS tong_bien_dong FROM inventory i JOIN products p ON p.id = i.product_id LEFT JOIN stock_movements m ON m.product_id = i.product_id GROUP BY p.sku, i.quantity_on_hand HAVING i.quantity_on_hand <> tong_bien_dong
+   (0 dòng)
+
+-- [B: I3, dòng phiếu nhập đã xác nhận có đúng một IMPORT, phiếu nháp không có. Rỗng là đúng.]
+B> SELECT r.code, r.status, p.sku, COALESCE(SUM(m.movement_type = 'IMPORT'), 0) AS so_import FROM purchase_receipt_lines l JOIN purchase_receipts r ON r.id = l.receipt_id JOIN products p ON p.id = l.product_id LEFT JOIN stock_movements m ON m.purchase_receipt_line_id = l.id GROUP BY l.id, r.code, r.status, p.sku HAVING NOT ((r.status = 'DRAFT' AND so_import = 0) OR (r.status = 'CONFIRMED' AND so_import = 1))
+   (0 dòng)
+
+-- [B: I4, số biến động mỗi dòng đơn khớp trạng thái đơn. Rỗng là đúng.]
+B> SELECT o.code, o.status, p.sku, COALESCE(SUM(m.movement_type = 'SALE'), 0) AS so_sale, COALESCE(SUM(m.movement_type = 'SALE_CANCEL'), 0) AS so_huy FROM sales_order_lines l JOIN sales_orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id LEFT JOIN stock_movements m ON m.sales_order_line_id = l.id GROUP BY l.id, o.code, o.status, p.sku HAVING NOT ((o.status = 'DRAFT' AND so_sale = 0 AND so_huy = 0) OR (o.status = 'CONFIRMED' AND so_sale = 1 AND so_huy = 0) OR (o.status = 'CANCELLED' AND so_sale = 1 AND so_huy = 1))
+   (0 dòng)
+
+===== T1-uc04-xac-nhan-nhap.sql  (phiên A = kết nối 170, phiên B = kết nối 171) =====
+
+-- [A: tạo phiếu nháp (một transaction ngắn, giống API tạo nháp)]
+A> SET @supplier = (SELECT id FROM suppliers WHERE name = 'Nha cung cap mau A')
+   OK, affectedRows=0
+A> SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08')
+   OK, affectedRows=0
+A> SET @ssd500 = (SELECT id FROM products WHERE sku = 'SSD-KIN-500')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> INSERT INTO purchase_receipts (code, supplier_id, note) VALUES ('PN-DEMO-T1', @supplier, 'Demo T1')
+   OK, affectedRows=1
+A> SET @receipt = LAST_INSERT_ID()
+   OK, affectedRows=0
+A> INSERT INTO purchase_receipt_lines (receipt_id, product_id, quantity, unit_cost) VALUES (@receipt, @ram8, 2, 350000), (@receipt, @ssd500, 3, 800000)
+   OK, affectedRows=2
+A> COMMIT
+   OK, affectedRows=0
+
+-- [B: phiếu là DRAFT, tồn chưa đổi, sổ chưa có dòng mới]
+B> SELECT code, status, confirmed_at FROM purchase_receipts WHERE code = 'PN-DEMO-T1'
+   code       | status | confirmed_at
+   -----------+--------+-------------
+   PN-DEMO-T1 | DRAFT  | NULL        
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku
+   sku         | quantity_on_hand
+   ------------+-----------------
+   RAM-KIN-08  | 8               
+   SSD-KIN-500 | 8               
+B> SELECT COUNT(*) AS so_bien_dong FROM stock_movements
+   so_bien_dong
+   ------------
+   7           
+
+-- [A: mở transaction xác nhận phiếu. CHƯA commit.]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> SET @line_ram8 = (SELECT id FROM purchase_receipt_lines WHERE receipt_id = @receipt AND product_id = @ram8)
+   OK, affectedRows=0
+A> SET @line_ssd500 = (SELECT id FROM purchase_receipt_lines WHERE receipt_id = @receipt AND product_id = @ssd500)
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE purchase_receipts SET status = 'CONFIRMED', confirmed_at = @now WHERE id = @receipt AND status = 'DRAFT'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand + 2 WHERE product_id = @ram8
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, purchase_receipt_line_id, occurred_at) VALUES (@ram8, 'IMPORT', 2, @after, @line_ram8, @now)
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand + 3 WHERE product_id = @ssd500
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ssd500)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, purchase_receipt_line_id, occurred_at) VALUES (@ssd500, 'IMPORT', 3, @after, @line_ssd500, @now)
+   OK, affectedRows=1
+
+-- [A: phiên A tự thấy thay đổi của mình: CONFIRMED, tồn tăng 2 và 3, sổ thêm 2 dòng]
+A> SELECT code, status FROM purchase_receipts WHERE id = @receipt
+   code       | status   
+   -----------+----------
+   PN-DEMO-T1 | CONFIRMED
+A> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku
+   sku         | quantity_on_hand
+   ------------+-----------------
+   RAM-KIN-08  | 10              
+   SSD-KIN-500 | 11              
+A> SELECT COUNT(*) AS so_bien_dong FROM stock_movements
+   so_bien_dong
+   ------------
+   9           
+
+-- [B: phiên B vẫn thấy dữ liệu cũ vì transaction của A chưa commit]
+B> SELECT code, status, confirmed_at FROM purchase_receipts WHERE code = 'PN-DEMO-T1'
+   code       | status | confirmed_at
+   -----------+--------+-------------
+   PN-DEMO-T1 | DRAFT  | NULL        
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku
+   sku         | quantity_on_hand
+   ------------+-----------------
+   RAM-KIN-08  | 8               
+   SSD-KIN-500 | 8               
+B> SELECT COUNT(*) AS so_bien_dong FROM stock_movements
+   so_bien_dong
+   ------------
+   7           
+
+-- [A: COMMIT]
+A> COMMIT
+   OK, affectedRows=0
+
+-- [B: sau COMMIT phiên B thấy đủ ba phần, I2 vẫn rỗng]
+B> SELECT code, status, confirmed_at FROM purchase_receipts WHERE code = 'PN-DEMO-T1'
+   code       | status    | confirmed_at           
+   -----------+-----------+------------------------
+   PN-DEMO-T1 | CONFIRMED | 2026-11-27 11:56:24.730
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku
+   sku         | quantity_on_hand
+   ------------+-----------------
+   RAM-KIN-08  | 10              
+   SSD-KIN-500 | 11              
+B> SELECT COUNT(*) AS so_bien_dong FROM stock_movements
+   so_bien_dong
+   ------------
+   9           
+B> SELECT p.sku, i.quantity_on_hand, COALESCE(SUM(m.quantity_delta), 0) AS tong_bien_dong FROM inventory i JOIN products p ON p.id = i.product_id LEFT JOIN stock_movements m ON m.product_id = i.product_id GROUP BY p.sku, i.quantity_on_hand HAVING i.quantity_on_hand <> tong_bien_dong
+   (0 dòng)
+
+===== T2-uc07-chot-gia.sql  (phiên A = kết nối 172, phiên B = kết nối 173) =====
+
+-- [A: đổi giá bán trước khi xác nhận (autocommit, một câu)]
+A> UPDATE products SET selling_price = 800000 WHERE sku = 'RAM-KIN-16'
+   OK, affectedRows=1
+
+-- [B: đơn nháp vẫn giữ giá tạm 790000]
+B> SELECT o.code, o.status, p.sku, l.unit_price AS gia_dong, p.selling_price AS gia_hien_hanh FROM sales_order_lines l JOIN sales_orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id WHERE o.code = 'DB-20261110-000003'
+   code               | status | sku        | gia_dong | gia_hien_hanh
+   -------------------+--------+------------+----------+--------------
+   DB-20261110-000003 | DRAFT  | RAM-KIN-16 | 790000   | 800000       
+
+-- [A: xác nhận đơn trong một transaction và chốt giá]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> SET @order = (SELECT id FROM sales_orders WHERE code = 'DB-20261110-000003')
+   OK, affectedRows=0
+A> SET @ram16 = (SELECT id FROM products WHERE sku = 'RAM-KIN-16')
+   OK, affectedRows=0
+A> SET @line = (SELECT id FROM sales_order_lines WHERE order_id = @order AND product_id = @ram16)
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CONFIRMED', confirmed_at = @now WHERE id = @order AND status = 'DRAFT'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 1 WHERE product_id = @ram16 AND quantity_on_hand >= 1
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram16)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram16, 'SALE', -1, @after, @line, @now)
+   OK, affectedRows=1
+A> UPDATE sales_order_lines l JOIN products p ON p.id = l.product_id SET l.unit_price = p.selling_price WHERE l.id = @line
+   OK, affectedRows=1
+A> COMMIT
+   OK, affectedRows=0
+
+-- [A: đổi giá bán sau khi đã bán]
+A> UPDATE products SET selling_price = 850000 WHERE sku = 'RAM-KIN-16'
+   OK, affectedRows=1
+
+-- [B: dòng đơn giữ 800000, giá hiện hành là 850000, tồn RAM-KIN-16 giảm 1]
+B> SELECT o.code, o.status, p.sku, l.unit_price AS gia_dong, p.selling_price AS gia_hien_hanh, i.quantity_on_hand FROM sales_order_lines l JOIN sales_orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id JOIN inventory i ON i.product_id = p.id WHERE o.code = 'DB-20261110-000003'
+   code               | status    | sku        | gia_dong | gia_hien_hanh | quantity_on_hand
+   -------------------+-----------+------------+----------+---------------+-----------------
+   DB-20261110-000003 | CONFIRMED | RAM-KIN-16 | 800000   | 850000        | 4               
+
+===== T3-uc07-thieu-ton.sql  (phiên A = kết nối 174, phiên B = kết nối 175) =====
+
+-- [A: tạo đơn nháp]
+A> SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08')
+   OK, affectedRows=0
+A> SET @ssd1000 = (SELECT id FROM products WHERE sku = 'SSD-SAM-1000')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> INSERT INTO sales_orders (code, note) VALUES ('DB-DEMO-T3', 'Demo T3')
+   OK, affectedRows=1
+A> SET @order = LAST_INSERT_ID()
+   OK, affectedRows=0
+A> INSERT INTO sales_order_lines (order_id, product_id, quantity, unit_price) VALUES (@order, @ram8, 1, 420000), (@order, @ssd1000, 5, 1990000)
+   OK, affectedRows=2
+A> COMMIT
+   OK, affectedRows=0
+A> SET @line1 = (SELECT id FROM sales_order_lines WHERE order_id = @order AND product_id = @ram8)
+   OK, affectedRows=0
+
+-- [A: bắt đầu xác nhận. Dòng 1 đủ hàng nên trừ tồn và ghi sổ.]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CONFIRMED', confirmed_at = @now WHERE id = @order AND status = 'DRAFT'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 1 WHERE product_id = @ram8 AND quantity_on_hand >= 1
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram8, 'SALE', -1, @after, @line1, @now)
+   OK, affectedRows=1
+A> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku
+   sku          | quantity_on_hand
+   -------------+-----------------
+   RAM-KIN-08   | 9               
+   SSD-SAM-1000 | 4               
+
+-- [B: phiên B chưa thấy gì thay đổi]
+B> SELECT code, status FROM sales_orders WHERE code = 'DB-DEMO-T3'
+   code       | status
+   -----------+-------
+   DB-DEMO-T3 | DRAFT 
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku
+   sku          | quantity_on_hand
+   -------------+-----------------
+   RAM-KIN-08   | 10              
+   SSD-SAM-1000 | 4               
+
+-- [A: dòng 2 cần 5 nhưng chỉ còn 4. Câu trừ có điều kiện không cập nhật dòng nào, nên ROLLBACK.]
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 5 WHERE product_id = @ssd1000 AND quantity_on_hand >= 5
+   OK, affectedRows=0
+A> ROLLBACK
+   OK, affectedRows=0
+
+-- [B: đơn vẫn là DRAFT, tồn RAM-KIN-08 như cũ, đơn không có dòng sổ nào]
+B> SELECT code, status, confirmed_at FROM sales_orders WHERE code = 'DB-DEMO-T3'
+   code       | status | confirmed_at
+   -----------+--------+-------------
+   DB-DEMO-T3 | DRAFT  | NULL        
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku
+   sku          | quantity_on_hand
+   -------------+-----------------
+   RAM-KIN-08   | 10              
+   SSD-SAM-1000 | 4               
+B> SELECT COUNT(*) AS so_bien_dong_cua_don FROM stock_movements m JOIN sales_order_lines l ON l.id = m.sales_order_line_id JOIN sales_orders o ON o.id = l.order_id WHERE o.code = 'DB-DEMO-T3'
+   so_bien_dong_cua_don
+   --------------------
+   0                   
+
+===== T4-loi-giua-transaction.sql  (phiên A = kết nối 176, phiên B = kết nối 177) =====
+
+-- [A: tạo đơn nháp]
+A> SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08')
+   OK, affectedRows=0
+A> SET @ssd1000 = (SELECT id FROM products WHERE sku = 'SSD-SAM-1000')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> INSERT INTO sales_orders (code, note) VALUES ('DB-DEMO-T4', 'Demo T4')
+   OK, affectedRows=1
+A> SET @order = LAST_INSERT_ID()
+   OK, affectedRows=0
+A> INSERT INTO sales_order_lines (order_id, product_id, quantity, unit_price) VALUES (@order, @ram8, 1, 420000), (@order, @ssd1000, 5, 1990000)
+   OK, affectedRows=2
+A> COMMIT
+   OK, affectedRows=0
+A> SET @line1 = (SELECT id FROM sales_order_lines WHERE order_id = @order AND product_id = @ram8)
+   OK, affectedRows=0
+
+-- [A: Phần 1. Dòng 1 thành công, dòng 2 trừ tồn không có điều kiện nên vi phạm CHECK tồn >= 0]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CONFIRMED', confirmed_at = @now WHERE id = @order AND status = 'DRAFT'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 1 WHERE product_id = @ram8
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram8, 'SALE', -1, @after, @line1, @now)
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 5 WHERE product_id = @ssd1000
+   ERROR 3819 (ER_CHECK_CONSTRAINT_VIOLATED): Check constraint 'chk_inventory_quantity' is violated.
+
+-- [A: ngay sau lỗi, phiên A vẫn thấy đơn CONFIRMED, RAM-KIN-08 đã giảm 1 và 1 dòng SALE]
+A> SELECT code, status FROM sales_orders WHERE id = @order
+   code       | status   
+   -----------+----------
+   DB-DEMO-T4 | CONFIRMED
+A> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku
+   sku          | quantity_on_hand
+   -------------+-----------------
+   RAM-KIN-08   | 9               
+   SSD-SAM-1000 | 4               
+A> SELECT COUNT(*) AS so_sale_dong_1 FROM stock_movements WHERE sales_order_line_id = @line1
+   so_sale_dong_1
+   --------------
+   1             
+
+-- [B: phiên B vẫn thấy đơn DRAFT và tồn cũ, vì transaction của A chưa kết thúc]
+B> SELECT code, status FROM sales_orders WHERE code = 'DB-DEMO-T4'
+   code       | status
+   -----------+-------
+   DB-DEMO-T4 | DRAFT 
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku
+   sku          | quantity_on_hand
+   -------------+-----------------
+   RAM-KIN-08   | 10              
+   SSD-SAM-1000 | 4               
+
+-- [A: phiên A tự ROLLBACK]
+A> ROLLBACK
+   OK, affectedRows=0
+
+-- [B: sau ROLLBACK không còn dấu vết]
+B> SELECT code, status, confirmed_at FROM sales_orders WHERE code = 'DB-DEMO-T4'
+   code       | status | confirmed_at
+   -----------+--------+-------------
+   DB-DEMO-T4 | DRAFT  | NULL        
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku
+   sku          | quantity_on_hand
+   -------------+-----------------
+   RAM-KIN-08   | 10              
+   SSD-SAM-1000 | 4               
+B> SELECT COUNT(*) AS so_bien_dong_cua_don FROM stock_movements m JOIN sales_order_lines l ON l.id = m.sales_order_line_id JOIN sales_orders o ON o.id = l.order_id WHERE o.code = 'DB-DEMO-T4'
+   so_bien_dong_cua_don
+   --------------------
+   0                   
+
+-- [A: Phần 2. Ghi sổ hai lần cho cùng dòng đơn: UNIQUE (movement_type, sales_order_line_id) chặn]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CONFIRMED', confirmed_at = @now WHERE id = @order AND status = 'DRAFT'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 1 WHERE product_id = @ram8
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram8, 'SALE', -1, @after, @line1, @now)
+   OK, affectedRows=1
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram8, 'SALE', -1, @after, @line1, @now)
+   ERROR 1062 (ER_DUP_ENTRY): Duplicate entry 'SALE-6' for key 'stock_movements.uq_movements_order_line'
+
+-- [A: cũng như phần 1, transaction vẫn mở và các câu trước vẫn còn]
+A> SELECT code, status FROM sales_orders WHERE id = @order
+   code       | status   
+   -----------+----------
+   DB-DEMO-T4 | CONFIRMED
+A> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 9               
+A> SELECT COUNT(*) AS so_sale_dong_1 FROM stock_movements WHERE sales_order_line_id = @line1
+   so_sale_dong_1
+   --------------
+   1             
+A> ROLLBACK
+   OK, affectedRows=0
+
+-- [B: sau ROLLBACK không còn dấu vết]
+B> SELECT code, status FROM sales_orders WHERE code = 'DB-DEMO-T4'
+   code       | status
+   -----------+-------
+   DB-DEMO-T4 | DRAFT 
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 10              
+
+===== T5-uc08-huy-don.sql  (phiên A = kết nối 178, phiên B = kết nối 179) =====
+
+-- [A: hủy đơn trong transaction, CHƯA commit]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> SET @order = (SELECT id FROM sales_orders WHERE code = 'DB-20261105-000001')
+   OK, affectedRows=0
+A> SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08')
+   OK, affectedRows=0
+A> SET @line = (SELECT id FROM sales_order_lines WHERE order_id = @order AND product_id = @ram8)
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CANCELLED', cancelled_at = @now, cancel_reason = 'Khach tra hang (demo T5)' WHERE id = @order AND status = 'CONFIRMED'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand + 2 WHERE product_id = @ram8
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram8, 'SALE_CANCEL', 2, @after, @line, @now)
+   OK, affectedRows=1
+
+-- [B: chưa commit nên đơn vẫn CONFIRMED và tồn chưa tăng]
+B> SELECT code, status, cancel_reason FROM sales_orders WHERE code = 'DB-20261105-000001'
+   code               | status    | cancel_reason
+   -------------------+-----------+--------------
+   DB-20261105-000001 | CONFIRMED | NULL         
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 10              
+
+-- [A: COMMIT]
+A> COMMIT
+   OK, affectedRows=0
+
+-- [B: đơn CANCELLED, tồn tăng 2, dòng đơn có đúng 1 SALE và 1 SALE_CANCEL]
+B> SELECT code, status, cancel_reason FROM sales_orders WHERE code = 'DB-20261105-000001'
+   code               | status    | cancel_reason           
+   -------------------+-----------+-------------------------
+   DB-20261105-000001 | CANCELLED | Khach tra hang (demo T5)
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 12              
+B> SELECT m.movement_type, m.quantity_delta, m.quantity_after FROM stock_movements m JOIN sales_order_lines l ON l.id = m.sales_order_line_id JOIN sales_orders o ON o.id = l.order_id WHERE o.code = 'DB-20261105-000001' ORDER BY m.id
+   movement_type | quantity_delta | quantity_after
+   --------------+----------------+---------------
+   SALE          | -2             | 8             
+   SALE_CANCEL   | 2              | 12            
+
+-- [A: hủy lần 2. Lớp chặn 1: đơn không còn CONFIRMED nên câu đổi trạng thái không cập nhật dòng nào.]
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CANCELLED', cancelled_at = @now, cancel_reason = 'Huy lan 2' WHERE id = @order AND status = 'CONFIRMED'
+   OK, affectedRows=0
+A> ROLLBACK
+   OK, affectedRows=0
+
+-- [A: giả lập code lỗi bỏ qua lớp 1 và cố hoàn kho lần nữa. Lớp chặn 2: UNIQUE từ chối dòng SALE_CANCEL thứ hai.]
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand + 2 WHERE product_id = @ram8
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram8, 'SALE_CANCEL', 2, @after, @line, @now)
+   ERROR 1062 (ER_DUP_ENTRY): Duplicate entry 'SALE_CANCEL-1' for key 'stock_movements.uq_movements_order_line'
+
+-- [A: câu cộng tồn trước đó vẫn còn trong transaction đang mở, phải ROLLBACK]
+A> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 14              
+A> ROLLBACK
+   OK, affectedRows=0
+
+-- [B: tồn chỉ được cộng một lần, sổ vẫn là 1 SALE và 1 SALE_CANCEL]
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 12              
+B> SELECT m.movement_type, m.quantity_delta, m.quantity_after FROM stock_movements m JOIN sales_order_lines l ON l.id = m.sales_order_line_id JOIN sales_orders o ON o.id = l.order_id WHERE o.code = 'DB-20261105-000001' ORDER BY m.id
+   movement_type | quantity_delta | quantity_after
+   --------------+----------------+---------------
+   SALE          | -2             | 8             
+   SALE_CANCEL   | 2              | 12            
+
+===== T7-mat-ket-noi.sql  (phiên A = kết nối 180, phiên B = kết nối 181) =====
+
+-- [A: ghi lại số phiên A để dùng ở bước KILL]
+A> SELECT CONNECTION_ID() AS phien_A
+   phien_A
+   -------
+   180    
+
+-- [A: tạo đơn nháp DB-DEMO-T7 (1 x RAM-KIN-08)]
+A> SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> INSERT INTO sales_orders (code, note) VALUES ('DB-DEMO-T7', 'Demo T7')
+   OK, affectedRows=1
+A> SET @order = LAST_INSERT_ID()
+   OK, affectedRows=0
+A> INSERT INTO sales_order_lines (order_id, product_id, quantity, unit_price) VALUES (@order, @ram8, 1, 420000)
+   OK, affectedRows=1
+A> COMMIT
+   OK, affectedRows=0
+A> SET @line = (SELECT id FROM sales_order_lines WHERE order_id = @order)
+   OK, affectedRows=0
+
+-- [A: mở transaction xác nhận và KHÔNG commit]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CONFIRMED', confirmed_at = @now WHERE id = @order AND status = 'DRAFT'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 1 WHERE product_id = @ram8 AND quantity_on_hand >= 1
+   OK, affectedRows=1
+A> SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8)
+   OK, affectedRows=0
+A> INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at) VALUES (@ram8, 'SALE', -1, @after, @line, @now)
+   OK, affectedRows=1
+A> SELECT code, status FROM sales_orders WHERE id = @order
+   code       | status   
+   -----------+----------
+   DB-DEMO-T7 | CONFIRMED
+A> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 11              
+
+-- [B: xem các kết nối rồi ngắt phiên A. Trong DBeaver, thay {{A_CONNECTION_ID}} bằng số phien_A ở trên.]
+B> SHOW PROCESSLIST
+   Id  | User          | Host             | db               | Command | Time | State | Info            
+   ----+---------------+------------------+------------------+---------+------+-------+-----------------
+   180 | partstock_lab | 172.19.0.1:38376 | partstock_txdemo | Sleep   | 0    |       | NULL            
+   181 | partstock_lab | 172.19.0.1:38384 | partstock_txdemo | Query   | 0    | init  | SHOW PROCESSLIST
+B> KILL CONNECTION 180
+   OK, affectedRows=0
+
+-- [B: kết nối A không còn nên transaction không thể commit. Server bỏ mọi thay đổi chưa commit.]
+B> SHOW PROCESSLIST
+   Id  | User          | Host             | db               | Command | Time | State | Info            
+   ----+---------------+------------------+------------------+---------+------+-------+-----------------
+   181 | partstock_lab | 172.19.0.1:38384 | partstock_txdemo | Query   | 0    | init  | SHOW PROCESSLIST
+B> SELECT code, status, confirmed_at FROM sales_orders WHERE code = 'DB-DEMO-T7'
+   code       | status | confirmed_at
+   -----------+--------+-------------
+   DB-DEMO-T7 | DRAFT  | NULL        
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku = 'RAM-KIN-08'
+   sku        | quantity_on_hand
+   -----------+-----------------
+   RAM-KIN-08 | 12              
+B> SELECT COUNT(*) AS so_bien_dong_cua_don FROM stock_movements m JOIN sales_order_lines l ON l.id = m.sales_order_line_id JOIN sales_orders o ON o.id = l.order_id WHERE o.code = 'DB-DEMO-T7'
+   so_bien_dong_cua_don
+   --------------------
+   0                   
+
+===== T8-savepoint.sql  (phiên A = kết nối 182, phiên B = kết nối 183) =====
+
+-- [A: phiếu nháp với dòng 1, đặt savepoint, thêm dòng 2 nhập nhầm]
+A> SET @supplier = (SELECT id FROM suppliers WHERE name = 'Nha cung cap mau A')
+   OK, affectedRows=0
+A> SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08')
+   OK, affectedRows=0
+A> SET @ssd500 = (SELECT id FROM products WHERE sku = 'SSD-KIN-500')
+   OK, affectedRows=0
+A> START TRANSACTION
+   OK, affectedRows=0
+A> INSERT INTO purchase_receipts (code, supplier_id, note) VALUES ('PN-DEMO-T8', @supplier, 'Demo SAVEPOINT')
+   OK, affectedRows=1
+A> SET @receipt = LAST_INSERT_ID()
+   OK, affectedRows=0
+A> INSERT INTO purchase_receipt_lines (receipt_id, product_id, quantity, unit_cost) VALUES (@receipt, @ram8, 2, 350000)
+   OK, affectedRows=1
+A> SAVEPOINT sau_dong_1
+   OK, affectedRows=0
+A> INSERT INTO purchase_receipt_lines (receipt_id, product_id, quantity, unit_cost) VALUES (@receipt, @ssd500, 99, 800000)
+   OK, affectedRows=1
+A> SELECT p.sku, l.quantity FROM purchase_receipt_lines l JOIN products p ON p.id = l.product_id WHERE l.receipt_id = @receipt ORDER BY p.sku
+   sku         | quantity
+   ------------+---------
+   RAM-KIN-08  | 2       
+   SSD-KIN-500 | 99      
+
+-- [A: quay về savepoint. Dòng 2 mất, dòng 1 còn, transaction vẫn mở.]
+A> ROLLBACK TO SAVEPOINT sau_dong_1
+   OK, affectedRows=0
+A> SELECT p.sku, l.quantity FROM purchase_receipt_lines l JOIN products p ON p.id = l.product_id WHERE l.receipt_id = @receipt ORDER BY p.sku
+   sku        | quantity
+   -----------+---------
+   RAM-KIN-08 | 2       
+
+-- [A: ROLLBACK cả transaction]
+A> ROLLBACK
+   OK, affectedRows=0
+A> SELECT COUNT(*) AS so_phieu FROM purchase_receipts WHERE code = 'PN-DEMO-T8'
+   so_phieu
+   --------
+   0       
+
+===== T6-doi-chung-autocommit.sql  (phiên A = kết nối 184, phiên B = kết nối 185) =====
+
+-- [A: autocommit phải bằng 1]
+A> SELECT @@autocommit AS phai_bang_1
+   phai_bang_1
+   -----------
+   1          
+
+-- [A: tạo đơn nháp DB-DEMO-T6 (1 x RAM-KIN-08, 5 x SSD-SAM-1000)]
+A> SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08')
+   OK, affectedRows=0
+A> SET @ssd1000 = (SELECT id FROM products WHERE sku = 'SSD-SAM-1000')
+   OK, affectedRows=0
+A> INSERT INTO sales_orders (code, note) VALUES ('DB-DEMO-T6', 'Demo T6')
+   OK, affectedRows=1
+A> SET @order = LAST_INSERT_ID()
+   OK, affectedRows=0
+A> INSERT INTO sales_order_lines (order_id, product_id, quantity, unit_price) VALUES (@order, @ram8, 1, 420000), (@order, @ssd1000, 5, 1990000)
+   OK, affectedRows=2
+
+-- [A: các bước xác nhận, mỗi câu tự commit]
+A> SET @now = CONVERT_TZ(UTC_TIMESTAMP(3), '+00:00', '+07:00')
+   OK, affectedRows=0
+A> UPDATE sales_orders SET status = 'CONFIRMED', confirmed_at = @now WHERE id = @order AND status = 'DRAFT'
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 1 WHERE product_id = @ram8 AND quantity_on_hand >= 1
+   OK, affectedRows=1
+A> UPDATE inventory SET quantity_on_hand = quantity_on_hand - 5 WHERE product_id = @ssd1000
+   ERROR 3819 (ER_CHECK_CONSTRAINT_VIOLATED): Check constraint 'chk_inventory_quantity' is violated.
+
+-- [B: đơn đã CONFIRMED, RAM-KIN-08 đã bị trừ nhưng không có dòng SALE nào]
+B> SELECT code, status FROM sales_orders WHERE code = 'DB-DEMO-T6'
+   code       | status   
+   -----------+----------
+   DB-DEMO-T6 | CONFIRMED
+B> SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku
+   sku          | quantity_on_hand
+   -------------+-----------------
+   RAM-KIN-08   | 11              
+   SSD-SAM-1000 | 4               
+
+-- [B: I2 trả về RAM-KIN-08 (tồn lệch tổng sổ 1 đơn vị)]
+B> SELECT p.sku, i.quantity_on_hand, COALESCE(SUM(m.quantity_delta), 0) AS tong_bien_dong FROM inventory i JOIN products p ON p.id = i.product_id LEFT JOIN stock_movements m ON m.product_id = i.product_id GROUP BY p.sku, i.quantity_on_hand HAVING i.quantity_on_hand <> tong_bien_dong
+   sku        | quantity_on_hand | tong_bien_dong
+   -----------+------------------+---------------
+   RAM-KIN-08 | 11               | 12            
+
+-- [B: I4 trả về hai dòng của DB-DEMO-T6 (đơn CONFIRMED nhưng không có SALE)]
+B> SELECT o.code, o.status, p.sku, COALESCE(SUM(m.movement_type = 'SALE'), 0) AS so_sale, COALESCE(SUM(m.movement_type = 'SALE_CANCEL'), 0) AS so_huy FROM sales_order_lines l JOIN sales_orders o ON o.id = l.order_id JOIN products p ON p.id = l.product_id LEFT JOIN stock_movements m ON m.sales_order_line_id = l.id GROUP BY l.id, o.code, o.status, p.sku HAVING NOT ((o.status = 'DRAFT' AND so_sale = 0 AND so_huy = 0) OR (o.status = 'CONFIRMED' AND so_sale = 1 AND so_huy = 0) OR (o.status = 'CANCELLED' AND so_sale = 1 AND so_huy = 1))
+   code       | status    | sku          | so_sale | so_huy
+   -----------+-----------+--------------+---------+-------
+   DB-DEMO-T6 | CONFIRMED | RAM-KIN-08   | 0       | 0     
+   DB-DEMO-T6 | CONFIRMED | SSD-SAM-1000 | 0       | 0     
