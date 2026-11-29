@@ -123,7 +123,7 @@ function table(rows) {
   const columns = Object.keys(rows[0]);
   const cells = rows.slice(0, 40).map(row => columns.map(column => (row[column] === null ? 'NULL' : String(row[column]))));
   const widths = columns.map((column, i) => Math.max(column.length, ...cells.map(cell => cell[i].length)));
-  const format = values => '   ' + values.map((value, i) => value.padEnd(widths[i])).join(' | ');
+  const format = values => '   ' + values.map((value, i) => value.padEnd(widths[i])).join(' | ').trimEnd();
   return [format(columns), '   ' + widths.map(width => '-'.repeat(width)).join('-+-'), ...cells.map(format)].join('\n');
 }
 
