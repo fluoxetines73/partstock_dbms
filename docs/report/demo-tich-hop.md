@@ -1,125 +1,255 @@
-# Kịch bản tổng duyệt PartStock
+# Hướng dẫn chạy và demo PartStock
 
-Kịch bản đối chiếu `main` tại `aeb2ddc`. Ứng dụng React → Express → **MySQL app**
-xử lý nghiệp vụ của một cửa hàng, một kho. **MySQL lab** và **MongoDB lab** chạy
-các phép thử riêng với fixture do từng runner tạo. Các kết quả kỳ vọng dưới đây dùng
-để kiểm tra lượt chạy mới. Bằng chứng lịch sử nằm ở từng chương.
+Chạy các lệnh từ thư mục chứa `compose.local.yaml`. Làm **mục 1–3** để mở ứng dụng, rồi **mục 4–7** để demo và kiểm thử.
 
-## 1. Chuẩn bị máy và checkout sạch
+## Mục lục
 
-Mở Docker Desktop hoặc Docker Engine có Compose v2. Dùng Git và Node.js 26.x với
-npm. Kiểm tra `docker version` có cả Client và Server, `docker compose version`
-và `node --version` chạy được. Mở trình duyệt để demo UI. Nếu chạy Playwright,
-cài Chromium bằng `npx --prefix frontend playwright install chromium` sau `npm ci`
-hoặc dùng Chromium/Edge qua `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`.
+1. [Chuẩn bị máy](#chuan-bi)
+2. [Bật MySQL và MongoDB](#bat-database)
+3. [Mở ứng dụng](#mo-app)
+4. [Demo trên giao diện](#demo-app)
+5. [Chạy năm bài lab](#chay-lab)
+6. [Demo sao lưu và khôi phục](#backup-restore)
+7. [Chạy kiểm thử tự động](#kiem-thu)
+8. [Tắt dịch vụ và xử lý lỗi](#xu-ly-loi)
 
-```text
+<a name="chuan-bi"></a>
+
+## 1. Chuẩn bị máy
+
+Bật Docker Desktop hoặc Docker Engine. Máy cần Git nếu clone từ GitHub, Docker Compose v2 và Node.js 26.x kèm npm.
+
+```bash
+docker version
+docker compose version
+node --version
+npm --version
+```
+
+**Kết quả mong đợi.** Docker hiện cả `Client` và `Server`. Ba lệnh còn lại hiện phiên bản.
+
+Nếu lấy mã nguồn từ GitHub, chạy hai lệnh sau. Nếu đã clone hoặc giải nén bản nộp, mở terminal ngay trong thư mục đó.
+
+```bash
 git clone --branch main https://github.com/fluoxetines73/partstock_dbms.git
 cd partstock_dbms
-git switch --detach aeb2ddc
-git rev-parse --short HEAD
 ```
 
-- **Windows, PowerShell.** Chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\database\local\prepare.ps1`. Dùng `npm.cmd` thay `npm` nếu PowerShell chặn `npm.ps1`. [Hướng dẫn Windows](../../setup-local-docker.md#3-tạo-cấu-hình-và-khóa-riêng-cho-máy)
-- **macOS, Terminal.** Chạy nguyên khối Bash ở bước 3 để tạo `.env.docker` và `.mongodb/keyfile`. Trong mỗi terminal chạy Compose hoặc runner, đặt `export DOCKER_DEFAULT_PLATFORM=linux/amd64`. Apple silicon dùng image đã ghim qua mô phỏng. Bộ lab E ghi nhận chạy trên Mac. [Hướng dẫn macOS](../../setup-local-docker-macos.md#3-tạo-cấu-hình-và-khóa-riêng-cho-máy) · [Bằng chứng Mac](../../experiments/concurrency/README.md)
-- **Linux với Bash.** Có thể dùng khối Bash chuẩn bị file và các lệnh Compose bên dưới. Kiểm tra image `linux/amd64`, kết nối Docker Engine và chạy đối chiếu trên máy thực tế. Hướng dẫn setup của repo ghi nhận quy trình Windows và macOS. [Yêu cầu runner Bash của E](../../experiments/concurrency/README.md)
+**Linux hoặc macOS.** Dán nguyên khối sau vào terminal, đến hết dòng `PARTSTOCK_SETUP` cuối cùng. Khối lệnh dùng Bash và OpenSSL.
 
-Dùng máy có cổng mặc định rảnh và volume demo riêng. Khi máy đã có dữ liệu, giữ nguyên
-credential và keyfile đi với volume đó. Có thể chọn project Compose riêng bằng
-`COMPOSE_PROJECT_NAME=partstock-rehearsal` trong môi trường của mọi terminal chạy Docker
-và runner (`export COMPOSE_PROJECT_NAME=partstock-rehearsal` trong Bash,
-`$env:COMPOSE_PROJECT_NAME = 'partstock-rehearsal'` trong PowerShell), với điều kiện các
-cổng mặc định đã rảnh. Runner giao dịch kiểm tra cổng MySQL lab `3308`. Không chạy `down -v`.
+```bash
+bash <<'PARTSTOCK_SETUP'
+set -euo pipefail
+umask 077
+test -f compose.local.yaml
+test -f .env.docker.example
 
-Chạy từng lệnh từ gốc repo và kiểm tra mã thoát trước bước tiếp theo.
+temp_dir=$(mktemp -d ./.partstock-setup.XXXXXX)
+trap 'rm -rf "$temp_dir"' EXIT
 
-```text
-docker compose --env-file .env.docker -f compose.local.yaml config --quiet
-docker compose --env-file .env.docker -f compose.local.yaml pull
-docker compose --env-file .env.docker -f compose.local.yaml up -d --wait
-docker compose --env-file .env.docker -f compose.local.yaml ps
+if [[ ! -e .env.docker ]]; then
+  cp .env.docker.example "$temp_dir/env"
+  chmod 600 "$temp_dir/env"
+  for name in APP_MYSQL_PASSWORD APP_MYSQL_ROOT_PASSWORD \
+    LAB_MYSQL_PASSWORD LAB_MYSQL_ROOT_PASSWORD MONGO_ROOT_PASSWORD MONGO_LAB_PASSWORD
+  do
+    marker="__${name}__"
+    if ! grep -qx "${name}=${marker}" "$temp_dir/env"; then
+      printf 'Thiếu biến mẫu %s trong .env.docker.example\n' "$name" >&2
+      exit 1
+    fi
+    password=$(openssl rand -hex 24)
+    sed "s/${marker}/${password}/g" "$temp_dir/env" > "$temp_dir/env.next"
+    mv "$temp_dir/env.next" "$temp_dir/env"
+  done
+  ln "$temp_dir/env" .env.docker
+  printf '%s\n' 'Đã tạo .env.docker'
+else
+  printf '%s\n' 'Giữ .env.docker hiện có'
+fi
+
+if [[ ! -e .mongodb/keyfile ]]; then
+  mkdir -p .mongodb
+  openssl rand -base64 756 | tr -d '\r\n' > "$temp_dir/keyfile"
+  test -s "$temp_dir/keyfile"
+  ln "$temp_dir/keyfile" .mongodb/keyfile
+  printf '%s\n' 'Đã tạo .mongodb/keyfile'
+else
+  printf '%s\n' 'Giữ .mongodb/keyfile hiện có'
+fi
+PARTSTOCK_SETUP
+```
+
+**Kết quả mong đợi.** Lần đầu hiện `Đã tạo .env.docker` và `Đã tạo .mongodb/keyfile`. Lần sau hiện `Giữ … hiện có` cho những file đã tạo.
+
+Trên Mac Apple silicon, chạy `export DOCKER_DEFAULT_PLATFORM=linux/amd64` trong terminal dùng Docker hoặc runner lab. [Thiết lập Docker trên macOS](../../setup-local-docker-macos.md)
+
+**Windows.** Dùng PowerShell và chạy lệnh sau. Nếu PowerShell chặn `npm.ps1`, dùng `npm.cmd` thay cho `npm` trong các mục sau.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\database\local\prepare.ps1
+```
+
+**Kết quả mong đợi.** Script tạo hoặc giữ lại hai file cấu hình và in `Preparation complete.` ở đầu thông báo cuối. [Thiết lập Docker trên Windows](../../setup-local-docker.md)
+
+<a name="bat-database"></a>
+
+## 2. Bật MySQL và MongoDB
+
+Nếu máy từng chạy một bản PartStock khác và đây là bản clone mới, mở `.env.docker`
+của bản mới và thêm dòng sau. Compose dùng tên này cho cả lệnh bật, xem trạng thái,
+chạy lab và tắt dịch vụ.
+
+```dotenv
+COMPOSE_PROJECT_NAME=partstock-demo
+```
+
+Nếu `partstock-demo` cũng đã thuộc một bản clone khác, chọn tên riêng chưa dùng.
+Dừng bản cũ trong thư mục của nó nếu bản đó đang chiếm cổng `3307`, `3308` hoặc `27018`.
+Giữ cùng `.env.docker` và `.mongodb/keyfile` khi mở lại dữ liệu của một project.
+
+**Linux và macOS.** Dán nguyên khối này một lần. Lần đầu Docker tải image nên có thể mất vài phút. **Windows PowerShell.** Chạy từng dòng sau khi bỏ `&& ` ở cuối dòng và dừng nếu một lệnh lỗi.
+
+```bash
+docker compose --env-file .env.docker -f compose.local.yaml up -d --wait && \
+docker compose --env-file .env.docker -f compose.local.yaml ps && \
 docker compose --env-file .env.docker -f compose.local.yaml exec mongo-lab mongosh 'mongodb://127.0.0.1:27017/admin?directConnection=true' --username admin --authenticationDatabase admin --file /opt/partstock/init-mongo.js --password
-docker compose --env-file .env.docker -f compose.local.yaml exec -T mongo-lab mongosh --quiet 'mongodb://127.0.0.1:27017/?directConnection=true' --eval 'const h = db.hello(); printjson({setName: h.setName, primary: h.isWritablePrimary});'
 ```
 
-Ở lệnh khởi tạo, nhập `MONGO_ROOT_PASSWORD` khi `mongosh` hỏi. Kiểm tra ba dịch vụ
-`healthy` và MongoDB trả `setName: 'rs0'`, `primary: true`. Các kết nối mặc định là
-`mysql-app` → `127.0.0.1:3307/partstock`, `mysql-lab` → `127.0.0.1:3308/partstock_lab`,
-`mongo-lab` → `127.0.0.1:27018/partstock_lab`. App dùng `APP_MYSQL_*`. Lab dùng credential
-riêng. Giữ `.env.docker`, keyfile, token và dump ngoài ảnh chụp và Git.
-
-## 2. Demo ứng dụng MySQL
+**Kết quả mong đợi.** Bảng `ps` có ba dòng `mysql-app`, `mysql-lab` và `mongo-lab`, đều `healthy`. Khi thấy `Enter password:`, mở `.env.docker`, lấy phần sau dấu `=` ở dòng **`MONGO_ROOT_PASSWORD`**, dán vào terminal rồi nhấn Enter. Khi khởi tạo xong, terminal in:
 
 ```text
+Replica set rs0 is PRIMARY. Run check-mongo.js with the lab user next.
+```
+
+Nếu chỉ cần mở ứng dụng, có thể chạy lệnh ngắn dưới đây để bật riêng MySQL app rồi sang mục 3. Trạng thái mong đợi là `mysql-app` `Healthy`.
+
+```bash
+docker compose --env-file .env.docker -f compose.local.yaml up -d --wait mysql-app
+```
+
+<a name="mo-app"></a>
+
+## 3. Mở ứng dụng
+
+Chạy lần lượt bốn lệnh sau và dừng nếu có lỗi.
+
+```bash
 npm ci --prefix backend
 npm ci --prefix frontend
 npm run db:setup --prefix backend
 npm run token:manager --prefix backend
 ```
 
-`db:setup` áp migration `001`–`003`. Lần chạy lại trên schema đủ bảng báo đã áp dụng.
-Tạo dữ liệu demo bằng UI trên MySQL app sạch. Các bài test ở phần sau tự nạp seed
-vào schema thử trên MySQL lab. Có thể đặt `APP_STAFF_TOKEN` riêng trong `.env.docker`
-trước khi mở backend để minh họa giới hạn của Nhân viên. Mã đó phải khác
-`APP_MANAGER_TOKEN`. Bản hiện tại xác thực bằng hai token local.
-[Quy trình migration](../../database/mysql/README.md#chạy-migration) · [Backend](../../backend/README.md#chạy-local)
+**Kết quả mong đợi.** Migration in `PASS: applied ...` khi áp dụng các tệp còn thiếu từ 001 đến 004, hoặc `PASS: migrations 001–004 already applied` nếu đã có đủ. Lệnh cuối báo đã lưu hoặc đã có `APP_MANAGER_TOKEN` trong `.env.docker`.
 
-Giữ `npm start --prefix backend` và `npm run dev --prefix frontend` chạy ở hai terminal.
-Kiểm tra `http://127.0.0.1:3000/health` và `http://127.0.0.1:3000/ready` trả `200`.
-`/ready` thực hiện `SELECT 1`. Mở URL Vite in ra, thường `http://127.0.0.1:5173`,
-kết nối **Danh mục** bằng `APP_MANAGER_TOKEN`, để ô **Dùng dữ liệu mẫu** ở trạng thái tắt.
+**Terminal 1**, giữ backend chạy.
 
-| Người | Thao tác và kết quả cần thấy |
-|---|---|
-| **A — Đạt · UC01** | Thêm danh mục `RAM Demo` và hãng `Hãng Demo`. Thêm danh mục tạm, sửa tên rồi xóa khi chưa có tham chiếu. Sau khi B tạo linh kiện, thử xóa hãng đang được dùng để thấy lỗi và bản ghi được giữ. |
-| **B — Tuấn · UC02, UC03** | Tạo nhà cung cấp `NCC Demo`, cập nhật liên hệ. Tạo linh kiện `RAM-DEMO-01`, tên `RAM demo 8 GB`, chọn mục/hãng của A, giá `450000`, thông số `{"capacity_gb":8}`. Sửa giá thành `470000` và đọc lại. Chọn SKU mới mỗi lượt nếu app giữ dữ liệu lần trước. |
-| **C — Khánh · UC05, UC06** | **Tra cứu** theo SKU, thấy giá 470.000 VND và tồn 0. Lọc theo danh mục, hãng, giá 450.000–500.000 và **Còn hàng**. SKU xuất hiện sau bước xác nhận nhập của D. |
-| **D — Nam · UC04, UC07** | **Nhập kho** → **Tạo phiếu nhập** cho `NCC Demo`, chọn SKU trên, số lượng 5, giá nhập `300000`. **Lưu nháp** giữ tồn 0. Mở lại phiếu, bấm **Xác nhận nhập kho**, thấy tồn 5 khi tra cứu lại. **Bán hàng** → **Tạo đơn bán**, chọn SKU, số lượng 2. Lưu nháp giữ tồn 5. **Xác nhận bán** đưa tồn về 3 và lưu giá bán 470.000 VND/đơn vị. Thử xác nhận một đơn khác với số lượng 4 để thấy từ chối và tồn giữ 3. Xóa đơn nháp đó bằng **Xóa nháp** rồi **Xác nhận xóa nháp**. |
-| **C — Khánh · UC11**, sau đó **D — Nam · UC08** | **Doanh thu** với khoảng bao ngày xác nhận theo giờ Việt Nam, ví dụ `[01/11/2026, 01/12/2026)` nếu demo tháng 11. Trên app sạch thấy 1 đơn, 940.000 VND. Quay lại đơn bán, điền lý do và bấm **Hủy đơn và hoàn kho**. Tồn về 5, doanh thu về 0 và đơn vẫn có trạng thái **Đã hủy**. Trên app có giao dịch trước đó, đối chiếu phần chênh lệch 940.000 VND. Nếu có mã Nhân viên, thử hủy từ cửa sổ riêng trước lần hủy của Quản lý và đối chiếu `403`. |
-| **E — Hải · UC09, UC10, UC12** | Chuyển sang runner ở phần 3. Tìm theo mã chứng từ trong lịch sử kho, cho thấy cách bật/tắt cảnh báo khi tồn thay đổi và kiểm kê có lý do trong ca tranh chấp. Ba UC này có bằng chứng trên hai lab và chưa có màn hình hay route tương ứng trong app ở commit này. |
-
-Đối chiếu tám dạng thao tác qua các bước trên và test lab. Thêm linh kiện/nhà cung
-cấp, xóa nháp, đổi giá, tìm SKU và bộ lọc kết hợp thể hiện trực tiếp trong UI.
-Chi tiết chứng từ thể hiện join. `never_sold=true` qua HTTP kiểm tra truy vấn con trong
-`queries.cjs`. Doanh thu theo khoảng thời gian thể hiện aggregate. Có thể xem các
-kịch bản và kết quả từng miền ở [demo A](demo-mien-a.md), [demo B](demo-mien-b.md),
-[bàn giao C](../handoffs/c-sprint1-2.md) và [bàn giao D](../handoffs/d-sprint2.md).
-
-Từ gốc repo, chạy các lệnh sau trên MySQL lab để lấy thêm bằng chứng HTTP và trình duyệt.
-Các test tự tạo schema thử, nạp migration/fixture tương ứng và dọn schema sau khi chạy.
-Giữ cổng `3101` và `5174` rảnh cho Playwright.
-
-```text
-npm test --prefix backend
-npm run test:db --prefix backend
-node --env-file=.env.docker backend/tests-db/uc02-03.cjs
-node --env-file=.env.docker backend/tests-db/queries.cjs
-npm run test:db:documents --prefix backend
-npm run build --prefix frontend
-npm test --prefix frontend
+```bash
+npm start --prefix backend
 ```
 
-## 3. Năm chuyên đề trên hai DBMS
+**Kết quả mong đợi.** Terminal in `PartStock backend: http://127.0.0.1:3000`. Mở <http://127.0.0.1:3000/ready> trong trình duyệt để kiểm tra kết nối MySQL. Kết quả là `{"status":"ready"}`.
 
-Chạy lần lượt từ gốc repo sau khi hai lab sẵn sàng và backend đã build. Chuẩn bị
-sẵn JSON lịch sử ở từng chương. Khi thu lượt mới, lưu stdout vào tệp riêng ngoài repo
-để giữ nguyên số liệu đã cam kết. Lưu cùng commit, phiên bản, máy, cấu hình và mã thoát.
+**Terminal 2**, mở tại gốc repo và chạy frontend.
 
-| Người trình bày | Lệnh | Bằng chứng cần mở |
+```bash
+npm run dev --prefix frontend
+```
+
+**Kết quả mong đợi.** Vite in dòng `Local:` kèm địa chỉ, thường là <http://127.0.0.1:5173>. Mở địa chỉ thực tế terminal in ra. Vào **Danh mục** và nhập giá trị **`APP_MANAGER_TOKEN`** từ `.env.docker` vào ô kết nối. Khi vào **Tra cứu**, tắt **Dùng dữ liệu mẫu** để đọc dữ liệu MySQL.
+
+<a name="demo-app"></a>
+
+## 4. Demo trên giao diện
+
+Trên database mới, tạo dữ liệu theo thứ tự dưới đây. Khi chạy lại, dùng tên và SKU mới ở các bước tạo.
+
+| Bước và use case | Thao tác | Kết quả mong đợi |
 |---|---|---|
-| **A — Đạt · 3.2 Storage & management** | `node experiments/storage/run.cjs` | `validation: PASS` sau năm pha rỗng, 1.000, 5.000, mở rộng payload và xóa nửa. Đối chiếu giá trị logic trước khi giải thích dung lượng và cấp phát. Dành riêng thời gian chạy Storage vì MongoDB dùng `fsync` trong phép đo. [Chương 3.2](3-2-storage.md) · [JSON](../../experiments/storage/results-initial.json) |
-| **B — Tuấn · 3.3 Indexing** | `node experiments/indexing/run.cjs`<br>`node experiments/indexing/run.cjs --index-size`<br>`node experiments/indexing/run.cjs --update-cost` | Cùng 10.000 sản phẩm, truy vấn SKU trả 1 dòng và lọc hãng + giá trả 11 dòng trước/sau. Chỉ rõ scan → index, dung lượng tăng thêm và chi phí cập nhật 1.000 giá. [Chương 3.3](3-3-indexing.md) · [JSON query plan](../../experiments/indexing/results-repeated.json) |
-| **C — Khánh · 3.4 Query processing** | `node experiments/query-processing/run.cjs` | Hai hệ khớp baseline. Lọc trả 26 SKU, chưa từng bán trả 600 SKU, doanh thu 599.942.000 VND. Mở EXPLAIN trước/sau để chỉ lượng dòng/key/document đã xét và giải thích join hoặc `$lookup`. [Chương 3.4](3-4-query-processing.md) · [JSON](../../experiments/query-processing/results-local.json) |
-| **D — Nam · 3.5 Transaction** | `node --env-file=.env.docker experiments/transactions/run.cjs` | Kiểm chứng 10 ca trên hai hệ. Chỉ lỗi giữa chừng được rollback, hủy lặp không hoàn tồn thêm và ca đối chứng vi phạm bất biến khi bỏ transaction. Lượt đã lưu đạt 38/38 kiểm tra. [Chương 3.5](3-5-transaction.md) · [JSON](../../experiments/transactions/results-local.json) |
-| **E — Hải · 3.6 Concurrency control** | `node experiments/concurrency/stock-ucs/run.cjs all --save`<br>Bash tương đương `bash experiments/concurrency/run-role-e.sh stock-ucs` | Mục tiêu 32/32 mỗi DBMS, `runs[]` cùng `PASS`, JSON mới dưới `role-e-results/`. Chỉ ca tranh món cuối, đọc snapshot trong lúc phiên khác commit và kiểm kê xen bán. Lượt chạy chung ngày 24/11 đạt 32/32 ở từng hệ. [JSON tổng duyệt](evidence/concurrency-all-2026-11-24.json). Bằng chứng ngày 22/11 ghi hai lượt đạt riêng từng hệ. [Chương concurrency](../../experiments/concurrency/Bao_cao_concurrency.md) · [JSON MySQL, `runs[0]`](../../experiments/concurrency/evidence/2026-11-22/uc-all-2026-11-22T01-53-51-093Z-52dbb0.json) · [JSON MongoDB lượt riêng](../../experiments/concurrency/evidence/2026-11-22/uc-mongodb-2026-11-22T02-29-31-496Z-2e5ea0.json) |
+| 1 · UC01 — Quản lý danh mục và thương hiệu | Tạo danh mục `RAM Demo` và hãng `Hãng Demo`. Thêm một danh mục tạm, đổi tên rồi xóa. | Danh mục tạm biến mất. Sau bước 2, thử xóa hãng đang được dùng để thấy thao tác bị từ chối. |
+| 2 · UC02 — Quản lý linh kiện, thông số, giá bán<br>UC03 — Quản lý nhà cung cấp | Tạo nhà cung cấp `NCC Demo` rồi sửa thông tin liên hệ. Bấm **Thêm linh kiện** và nhập **Tên** là `RAM demo 8 GB`, **SKU** là `RAM-DEMO-01`, **Danh mục** là `RAM Demo`, **Thương hiệu** là `Hãng Demo`, **Giá bán** là `450000`. Ô **Thông số** có thể để trống. Bấm **Lưu**, sau đó sửa giá thành `470000`. | Danh sách hiện giá **470.000 VND**. |
+| 3 · UC04 — Tạo/xác nhận phiếu nhập và tăng tồn kho<br>UC05 — Tra cứu sản phẩm theo mã/tên<br>UC06 — Lọc sản phẩm theo loại, hãng, giá, tồn kho | Tra cứu SKU, rồi tạo phiếu nhập cho `NCC Demo` với 5 linh kiện, giá nhập `300000`. Lưu nháp rồi xác nhận nhập. Lọc lại theo danh mục, hãng, giá 450.000–500.000 và **Còn hàng**. | Tồn giữ **0** khi lưu nháp, tăng lên **5** khi xác nhận. Mã hàng xuất hiện trong kết quả lọc. Trong **Nhập kho**, chọn **Đã xác nhận** để xem các phiếu đã xác nhận. |
+| 4 · UC07 — Tạo/xác nhận đơn bán và trừ tồn kho | Tạo đơn bán 2 linh kiện, lưu nháp rồi xác nhận. Tạo thêm một đơn nháp 4 linh kiện, thử xác nhận rồi xóa nháp. | Tồn giữ **5** khi lưu nháp, giảm xuống **3** khi xác nhận đơn đầu. Đơn 4 linh kiện bị từ chối do thiếu tồn. |
+| 5 · UC10 — Cảnh báo tồn kho dưới ngưỡng | Vào **Cảnh báo tồn kho**, chọn SKU vừa bán, nhập ngưỡng **4** rồi bấm **Lưu ngưỡng**. | SKU xuất hiện trong **Dưới ngưỡng** khi tồn là **3**. |
+| 6 · UC11 — Báo cáo doanh thu theo thời gian<br>UC08 — Hủy đơn theo quy tắc và hoàn tồn kho | Vào **Doanh thu**, chọn khoảng ngày chứa ngày xác nhận đơn bán. Quay lại đơn bán, điền lý do rồi bấm **Hủy đơn và hoàn kho**. | Kết quả ghi rõ ngày bắt đầu và ngày kết thúc loại trừ. Sửa ô ngày mà chưa bấm **Xem báo cáo** thì số tiền vẫn đi cùng kỳ đã truy vấn. Trên DB mới, doanh thu từ **940.000 VND** về **0**. Đơn chuyển sang **Đã hủy**, tồn về **5**. Tải lại **Cảnh báo tồn kho** để thấy SKU rời danh sách **Dưới ngưỡng**. |
 
-## 4. Backup/restore trên hai hệ · B chạy, E kiểm chứng
+Để demo tám dạng thao tác của đề, dùng các bước thêm linh kiện, xóa nháp, đổi giá
+và lọc kết hợp trong bảng. Lọc phiếu **Đã xác nhận** minh họa điều kiện đơn,
+mở chi tiết chứng từ để minh họa join và xem doanh thu theo kỳ cho aggregate.
+Demo truy vấn con `never_sold=true` qua HTTP theo ví dụ của Khánh. [Bàn giao gói C](../handoffs/c-sprint1-2.md#demo-phần-c)
 
-Hai lệnh chạy độc lập. Mỗi lệnh tạo nguồn fixture và đích lab mới có tên riêng,
-dump và restore rồi đối chiếu. Chạy từng lệnh từ gốc repo, lần lượt trên `mysql-lab`
-và `mongo-lab` đã khởi tạo `rs0 PRIMARY`.
+Để thử quyền Nhân viên, đặt `APP_STAFF_TOKEN` riêng trong `.env.docker` trước khi bật backend. Gọi API hủy đơn bằng mã này sẽ nhận `403`. [Kiểm thử phân quyền](../../backend/tests-db/uc04-07-08.cjs) UC09 — Tra cứu lịch sử nhập/xuất/tồn và UC12 — Kiểm kê và điều chỉnh tồn kho có lý do được trình diễn trong bài Concurrency ở mục 5.
 
-**PowerShell**
+<a name="chay-lab"></a>
+
+## 5. Chạy năm bài lab
+
+Bật đủ ba dịch vụ và khởi tạo MongoDB theo mục 2. Các script tự tạo dữ liệu lab. Nếu bỏ qua mục mở ứng dụng, chuẩn bị backend bằng hai lệnh sau.
+
+```bash
+npm ci --prefix backend
+npm run build --prefix backend
+```
+
+Chạy từng khối dưới đây tại gốc repo. Các bài in kết quả JSON chứa phần MySQL và MongoDB.
+
+### 5.1 Storage · A
+
+```bash
+node experiments/storage/run.cjs
+```
+
+**Kết quả mong đợi.** Trường `validation` bắt đầu bằng `PASS` sau năm pha. [Báo cáo Storage](3-2-storage.md)
+
+### 5.2 Indexing · B
+
+```bash
+node experiments/indexing/run.cjs
+node experiments/indexing/run.cjs --index-size
+node experiments/indexing/run.cjs --update-cost
+```
+
+**Kết quả mong đợi.** Dataset có **10.000 sản phẩm**. Truy vấn SKU trả **1** dòng, bộ lọc hãng và giá trả **11** dòng. Hai lệnh sau in kích thước chỉ mục và số liệu cập nhật giá. [Báo cáo Indexing](3-3-indexing.md) · [Kết quả mẫu](../../experiments/indexing/results-repeated.json)
+
+### 5.3 Query processing · C
+
+```bash
+node experiments/query-processing/run.cjs
+```
+
+**Kết quả mong đợi.** Trong `evidence`, kết quả lọc có **26** SKU, số SKU chưa từng bán là **600**, doanh thu mẫu là **599.942.000 VND**. So sánh kế hoạch truy vấn và số dòng xử lý trên hai hệ. [Báo cáo Query processing](3-4-query-processing.md) · [Kết quả mẫu](../../experiments/query-processing/results-local.json)
+
+### 5.4 Transaction · D
+
+```bash
+node --env-file=.env.docker experiments/transactions/run.cjs
+```
+
+**Kết quả mong đợi.** JSON liệt kê **10 tình huống** và `"checks_passed": 38`. Xem ca lỗi giữa giao dịch để đối chiếu rollback. [Báo cáo Transaction](3-5-transaction.md) · [Kết quả mẫu](../../experiments/transactions/results-local.json) · [Kịch bản giao dịch bằng DBeaver và mongosh](../../experiments/transactions/dbeaver/README.md)
+
+### 5.5 Concurrency control · E
+
+```bash
+node experiments/concurrency/stock-ucs/run.cjs all --save
+```
+
+**Kết quả mong đợi.** Trạng thái chung và từng mục trong `runs` là `PASS`, MySQL có **38 kiểm tra** và MongoDB có **32 kiểm tra**. Kết quả mới được lưu trong `role-e-results/`. Xem các ca tranh món cuối, đọc lịch sử trong lúc có giao dịch khác và xác nhận kiểm kê đồng thời. [Báo cáo Concurrency](../../experiments/concurrency/Bao_cao_concurrency.md) · [Kết quả ngày 28/11](../../experiments/concurrency/evidence/2026-11-28/uc-all-2026-11-28T12-02-27-877Z-0f2e20.json)
+
+<a name="backup-restore"></a>
+
+## 6. Demo sao lưu và khôi phục
+
+Bật lab theo mục 2. Hai lệnh dưới đây tạo dữ liệu mẫu, sao lưu, phục hồi vào database lab mới rồi đối chiếu kết quả.
+
+**Linux và macOS**
+
+```bash
+docker compose --env-file .env.docker -f compose.local.yaml exec -T mysql-lab bash -o pipefail -c "tr -d '\r' | bash" < experiments/backup-restore/mysql.sh
+docker compose --env-file .env.docker -f compose.local.yaml exec -T mongo-lab bash -o pipefail -c "tr -d '\r' | bash" < experiments/backup-restore/mongodb.sh
+```
+
+**Windows PowerShell**
 
 ```powershell
 $compose = @('compose','--env-file','.env.docker','-f','compose.local.yaml')
@@ -127,24 +257,55 @@ Get-Content -Raw ./experiments/backup-restore/mysql.sh | docker @compose exec -T
 Get-Content -Raw ./experiments/backup-restore/mongodb.sh | docker @compose exec -T mongo-lab bash -o pipefail -c "tr -d '\r' | bash"
 ```
 
-**Bash**
+**Kết quả mong đợi.** Mỗi hệ in một dòng `PASS` như dưới đây. Dòng `Files=` cho biết vị trí tệp đối chiếu trong container. Cả hai hệ có cùng sáu chỉ số, gồm tổng tồn **11** và tổng tiền đơn xác nhận **1.830.000 VND**. [Báo cáo backup/restore](3-7-backup-restore.md) · [Log MySQL](../../experiments/concurrency/evidence/restore-mysql.log) · [Log MongoDB](../../experiments/concurrency/evidence/restore-mongodb.log)
 
-```bash
-docker compose --env-file .env.docker -f compose.local.yaml exec -T mysql-lab bash -o pipefail -c "tr -d '\r' | bash" < experiments/backup-restore/mysql.sh
-docker compose --env-file .env.docker -f compose.local.yaml exec -T mongo-lab bash -o pipefail -c "tr -d '\r' | bash" < experiments/backup-restore/mongodb.sh
+```text
+PASS: MySQL before and after restore match.
+PASS: MongoDB before and after restore match.
 ```
 
-Đối chiếu mã thoát (`$LASTEXITCODE` trong PowerShell, `$?` trong Bash) và dòng `PASS`
-của **từng hệ**. Ghi lại `Source=`, `Target=`, `Files=`. Mở `before.tsv`/`after.tsv`
-(MySQL) hoặc `before.json`/`after.json` (MongoDB) từ vị trí `Files=` trong container.
-Cả hai hệ phải khớp nguồn và đích ở sáu giá trị **2 sản phẩm, 1 đơn xác nhận,
-2 dòng đơn, 2 bản ghi tồn, tổng tồn 11, tổng tiền 1.830.000 VND**. MongoDB báo phục hồi
-5 document, 0 lỗi. Giữ log/byte dump để kiểm chứng lượt chạy. MySQL dùng
-`mysqldump --single-transaction`, MongoDB dùng `mongodump --archive` và ánh xạ namespace
-sang đích sạch. [Chương 3.7](3-7-backup-restore.md) · [Kiểm chứng MySQL của E](../../experiments/concurrency/evidence/restore-mysql.log) · [Kiểm chứng MongoDB của E](../../experiments/concurrency/evidence/restore-mongodb.log)
+<a name="kiem-thu"></a>
 
-## 5. Việc cần xác nhận trong buổi tổng duyệt 25–27/11
+## 7. Chạy kiểm thử tự động
 
-- **A và E** ghi lại commit, máy và kết quả của lượt chạy đầy đủ từ checkout sạch, gồm luồng UI thật và đủ năm bài lab. Xác minh Docker Compose từ đầu trên máy thành viên thứ hai, gồm cả restore. Hải đã có lượt đối chiếu restore độc lập trong môi trường cô lập từ image ghim. [Kế hoạch](../plan.md) · [Kiểm tra môi trường](../../KIEM-TRA.md) · [Chương 3.7](3-7-backup-restore.md)
-- **Các owner** giữ bằng chứng mới của phần mình, ghi lỗi hoặc bước còn hở. Ghi rõ khi dùng kết quả lịch sử thay cho lượt live. Phạm vi phải nói rõ gồm UC09/10/12 đang ở lab, xác thực token local, UC03 mới có xem/thêm/sửa và các quy tắc hủy/doanh thu còn theo đề xuất. [Sổ quyết định](../../agent/decisions.md) · [Phân công](../ownership.md)
-- **A** xác nhận giờ LMS và thời lượng trình bày. **E** đối chiếu ZIP với bản cả nhóm đã kiểm tra. [Yêu cầu nộp](../requirements.md#rubric-và-đầu-ra)
+Bật `mysql-lab` và cài dependency theo mục 3. Giữ cổng `3101` và `5174` rảnh để Playwright tự mở backend và frontend kiểm thử.
+
+```bash
+npm test --prefix backend
+npm run test:db --prefix backend
+node --env-file=.env.docker backend/tests-db/uc02-03.cjs
+node --env-file=.env.docker backend/tests-db/queries.cjs
+npm run test:db:documents --prefix backend
+npm run build --prefix frontend
+npm exec --prefix frontend -- playwright install chromium
+npm test --prefix frontend
+```
+
+**Kết quả mong đợi.** Backend báo **11 test đạt**, các bài HTTP/MySQL lab in `PASS`, Playwright báo **19 passed**. Nếu Playwright báo thiếu thư viện Linux để chạy Chromium, xem hướng dẫn chi tiết. [Kiểm thử frontend](../../frontend/README.md)
+
+<a name="xu-ly-loi"></a>
+
+## 8. Tắt dịch vụ và xử lý lỗi
+
+**Tắt sau khi demo.** Nhấn `Ctrl+C` ở hai terminal của app, rồi chạy lệnh dưới đây. `stop` giữ dữ liệu trong volume.
+
+```bash
+docker compose --env-file .env.docker -f compose.local.yaml stop
+```
+
+**Báo `port is already allocated`.** Kiểm tra container đang chiếm cổng `3307`, `3308` hoặc `27018`. Nếu đó là bản PartStock đang chạy, dừng Compose bằng lệnh trên trong thư mục của bản đó trước.
+
+```bash
+docker ps --format 'table {{.Names}}\t{{.Ports}}'
+```
+
+**Báo `Authentication failed`, `Access denied` hoặc `unhealthy` sau khi clone sang thư mục khác.** Cả hai bản clone mặc định dùng project Compose `partstock-local` và có thể dùng chung volume. Nếu muốn mở lại dữ liệu cũ, dùng `.env.docker` và `.mongodb/keyfile` đã đi cùng volume đó. Nếu muốn thử trên database riêng, đặt tên project ở mục 2 rồi chạy lại.
+Nếu đã bật bằng `-p partstock-demo`, thêm cùng tham số đó vào lệnh tắt:
+
+```bash
+docker compose -p partstock-demo --env-file .env.docker -f compose.local.yaml stop
+```
+
+`down -v` xóa volume cùng dữ liệu bên trong.
+
+**Kết nối bằng DBeaver.** Cổng mặc định là `127.0.0.1:3307` cho MySQL app, `127.0.0.1:3308` cho MySQL lab, và `127.0.0.1:27018` cho MongoDB lab. [Hướng dẫn cấu hình kết nối](../../setup-local-docker.md#7-kết-nối-dbeaver)

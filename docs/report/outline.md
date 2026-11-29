@@ -10,7 +10,7 @@ Bối cảnh một cửa hàng, một kho và hai vai trò. Trình bày mục ti
 
 ## 2. Ứng dụng và thiết kế
 
-Đặc tả 12 use case, kiến trúc React/Vite → Express/TypeScript → MySQL và ERD Chen từ migration 001–003. Giải thích các bất biến chứng từ, tồn và biến động qua ca nhập, bán, hủy. Đối chiếu tám dạng thao tác theo ca kiểm thử. UC09, UC10 và UC12 có minh chứng lab E, phần UI/API ứng dụng còn mở. [ERD](../architecture/erd-integrated-review.md) · [Use case](../architecture/use-cases.md) · [Bảng thao tác](draft-integrated.md#22-bằng-chứng-tám-dạng-thao-tác)
+Đặc tả 12 use case, kiến trúc React/Vite → Express/TypeScript → MySQL và ERD Chen từ migration 001–004. Giải thích các bất biến chứng từ, tồn và biến động qua ca nhập, bán, hủy. Đối chiếu tám dạng thao tác theo ca kiểm thử. UC10 có UI/API và minh chứng lab E. UC09 và UC12 hiện có minh chứng lab. [ERD](../architecture/erd-integrated-review.md) · [Use case](../architecture/use-cases.md) · [Bảng thao tác](../requirements.md#theo-dõi-8-dạng-thao-tác)
 
 ## 3. Thực nghiệm MySQL và MongoDB
 
@@ -20,7 +20,7 @@ Bối cảnh một cửa hàng, một kho và hai vai trò. Trình bày mục ti
 | **3.2 Storage & management · A** | Năm pha, từ nạp đến mở rộng và xóa dữ liệu. Phân tích dung lượng cấp phát và kích thước dữ liệu logic. [Chương 3.2](3-2-storage.md) |
 | **3.3 Indexing · B** | Đọc trước/sau khi thêm index, kế hoạch và số bản ghi đã xét, dung lượng index và chi phí cập nhật. [Chương 3.3](3-3-indexing.md) |
 | **3.4 Query processing · C** | Lọc có/bỏ index, chưa từng bán và tổng hợp doanh thu. Giải thích đường truy cập, join/lookup và số bản ghi đã xử lý. [Chương 3.4](3-4-query-processing.md) |
-| **3.5 Transaction · D** | Commit, rollback, lỗi giữa chừng, bất biến và đối chứng tự commit qua 10 tình huống trên hai hệ. [Chương 3.5](3-5-transaction.md) |
+| **3.5 Transaction · D** | ACID và vòng đời transaction, cơ chế COMMIT/ROLLBACK và xử lý lỗi giữa chừng của InnoDB và MongoDB, cách UC04/07/08 dùng transaction. 10 tình huống trên hai hệ gồm lỗi giữa chừng, mất kết nối, thao tác lặp và đối chứng tự commit, kèm bảng so sánh và kết luận. [Chương 3.5](3-5-transaction.md) |
 | **3.6 Concurrency control · E** | Hai đơn tranh tồn cuối, snapshot khi đọc lịch sử, cảnh báo theo ngưỡng và các phiên cùng xác nhận kiểm kê. Minh chứng 32/32 trên từng hệ. [Chương 3.6](../../experiments/concurrency/Bao_cao_concurrency.md) |
 | **3.7 Backup/restore · B, E kiểm chứng** | Logical backup và đối chiếu sau restore vào đích lab sạch. Nêu giới hạn nguồn đứng yên và phạm vi kiểm chứng Docker Compose. [Chương 3.7](3-7-backup-restore.md) |
 
