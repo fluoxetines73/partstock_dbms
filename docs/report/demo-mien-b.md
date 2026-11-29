@@ -21,7 +21,7 @@ kiểm tra exit code trước khi chuyển bước.
 
 ## 1. UC02–03 qua HTTP trên MySQL lab
 
-Script HTTP tự tạo schema lab riêng, chạy migration `001 → 002 → 003`, nạp seed `001 → 002`,
+Script HTTP tự tạo schema lab riêng, chạy migration `001 → 002 → 003 → 004`, nạp seed `001 → 002`,
 rồi gọi API thật bằng token thử. Script dọn schema sau lượt chạy.
 
 ```powershell
@@ -34,6 +34,7 @@ node --env-file=.env.docker backend/tests-db/uc02-03.cjs
 | Đọc seed | `GET` trả 5 sản phẩm và 2 nhà cung cấp |
 | `insert` | `POST /api/products` tạo `RAM-TEST-01` giá 450.000 VND và trả `201`. `POST /api/suppliers` tạo nhà cung cấp mẫu và trả `201` |
 | Tồn ban đầu | Tra `inventory` theo ID linh kiện vừa tạo và nhận đúng một dòng bằng `0` |
+| Rollback UC02 | Trigger tạm trên MySQL lab gây lỗi khi ghi dòng tồn. API trả `500 INTERNAL_ERROR`, SKU chưa được lưu và bảng `inventory` giữ nguyên. Gỡ trigger rồi gửi lại cùng SKU, API trả `201` và tạo đúng một dòng tồn bằng `0`. |
 | `update` | `PATCH /api/products/:id` đổi giá thành 470.000 VND. `PATCH /api/suppliers/:id` cập nhật số điện thoại. `GET` cuối đọc lại các giá trị đã lưu |
 | Ràng buộc | Giá âm và FK không tồn tại trả `400`. SKU trùng trả `409`. `GET` cuối xác nhận dữ liệu chỉ đổi theo các request thành công |
 
@@ -131,3 +132,15 @@ cho buổi tổng duyệt nhóm 25–27/11.
 - HTTP UC02–03 và UC04/07/08 đạt trên MySQL lab. Chỉ Quản lý đổi được trạng thái và gửi lặp
   không đổi tồn hoặc sổ biến động. Các nháp có linh kiện đã ngừng bị chặn xác nhận. Phiếu nhập
   và đơn bán đã xác nhận vẫn đọc được. Hủy đơn bán hoàn tồn đúng một lần.
+
+## Kiểm chứng phần B ngày 28/11/2026
+
+Dùng `main` tại `55e1002` làm mốc đối chiếu. Mã ứng dụng và bộ test Playwright ở
+đúng commit này. Lượt HTTP dùng cùng mã ứng dụng và có thêm ca rollback UC02 trên
+nhánh local `test/uc02-rollback`. Còn đối chiếu với commit hoặc ZIP Đạt chọn nộp.
+
+| Phần trình bày | Bằng chứng |
+|---|---|
+| UC02–03 | Build backend và frontend đạt. Backend đạt 11/11 unit test và bộ HTTP UC02–03 qua MySQL lab đạt, gồm ca rollback ghi tồn và thử lại cùng SKU. Edge headless đạt 4/4 ca Playwright về linh kiện, nhà cung cấp và SKU trùng trên viewport hẹp. Lệnh chạy ở mục 1. |
+| Indexing | Dùng kết quả đã lưu ngày 14/11 cho query plan, dung lượng index và chi phí cập nhật trên hai DBMS. [Chương 3.3 và kết quả](3-3-indexing.md) |
+| Backup/restore | Dùng số đo đã lưu ngày 14/11 và log kiểm chứng restore độc lập của Hải. Sau restore, nguồn và đích khớp đủ sáu chỉ số trên cả hai hệ. [Chương 3.7](3-7-backup-restore.md) · [MySQL](../../experiments/concurrency/evidence/restore-mysql.log) · [MongoDB](../../experiments/concurrency/evidence/restore-mongodb.log) |
