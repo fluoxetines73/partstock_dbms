@@ -2,7 +2,7 @@
 
 Bộ kịch bản để trình diễn tay chủ đề Transaction trên hai hệ, cùng nghiệp vụ UC04, UC07, UC08 của PartStock.
 MySQL chạy trên DBeaver với hai tab là hai phiên. MongoDB chạy transaction bằng mongosh trong terminal.
-Lab tự động 10 ca vẫn ở [thư mục cha](../README.md).
+Hướng dẫn demo tổng hợp (cả script tự động và DBeaver/mongosh) ở [DEMO.md](../DEMO.md); lab tự động 10 ca vẫn ở [thư mục cha](../README.md).
 
 ## Thư mục
 
@@ -12,9 +12,9 @@ dbeaver/
 │   ├── 0-B-quan-sat.sql               tab B, mở suốt buổi
 │   ├── 1-T0-kiem-tra.sql              tab A, chỉ chạy câu đầu
 │   ├── 2-T1-uc04-xac-nhan-nhap.sql    tab A
-│   ├── 3-T4-loi-giua-transaction.sql  tab A, dừng ở mốc "DỪNG Ở ĐÂY KHI DEMO"
+│   ├── 3-T4-loi-giua-transaction.sql  tab A
 │   ├── 4-T4-loi-giua-transaction.js   mongosh, dán khối 0 tới 3
-│   └── 5-T5-uc08-huy-don.sql          tab A, chỉ khi còn giờ, dừng ở mốc
+│   └── 5-T5-uc08-huy-don.sql          tab A, chỉ khi còn giờ
 ├── du-phong/                          các ca không demo, mở khi cô hỏi (T2, T3, T6, T7, T8, T9, MongoDB khác)
 ├── evidence/                          log thô của lệnh verify
 ├── lab.cjs                            reset và verify, chạy trong PowerShell
@@ -30,9 +30,9 @@ ngày 30/11/2026, chạy đúng các file và thứ tự này.
 |---|---|---|---|
 | 1 | `1-T0` câu đầu ở tab A, câu 1 của `0-B` ở tab B | Hai `phien` khác nhau, `autocommit` 1, `isolation` REPEATABLE-READ, `flush_log_at_commit` 1 | 0,25 |
 | 2 | `2-T1` | Trước COMMIT: tab A thấy `CONFIRMED`, RAM-KIN-08 10, SSD-KIN-500 11, sổ 9 dòng; tab B vẫn thấy `DRAFT`, 8 và 8, 7 dòng. Sau COMMIT tab B thấy 10, 11, 9 dòng, I2 rỗng | 2 |
-| 3 | `3-T4` tới mốc dừng | Tab B trước: `DRAFT`, RAM-KIN-08 10, SSD-SAM-1000 4. Câu trừ 5 báo **lỗi 3819** `chk_inventory_quantity`. Ngay sau lỗi tab A vẫn thấy `CONFIRMED`, RAM-KIN-08 **9**, 1 dòng SALE; tab B thấy `DRAFT`, 10. Sau ROLLBACK: `DRAFT`, 10, 0 dòng sổ | 1 |
+| 3 | `3-T4` | Tab B trước: `DRAFT`, RAM-KIN-08 10, SSD-SAM-1000 4. Câu trừ 5 báo **lỗi 3819** `chk_inventory_quantity`. Ngay sau lỗi tab A vẫn thấy `CONFIRMED`, RAM-KIN-08 **9**, 1 dòng SALE; tab B thấy `DRAFT`, 10. Sau ROLLBACK: `DRAFT`, 10, 0 dòng sổ | 1 |
 | 4 | `4-T4` khối 0 tới 3 | `Truoc: ton {"RAM-KIN-08":8,"SSD-SAM-1000":4}`, trong transaction 7. Lệnh trừ báo **code 121**. Đọc tiếp và commit đều bị từ chối với **code 251 NoSuchTransaction**. Sau đó đơn `DRAFT`, tồn 8 và 4, hai dòng `DAT` | 1 |
-| 5 | `5-T5` tới mốc dừng, nếu còn giờ | Trước COMMIT tab B thấy `CONFIRMED`, RAM-KIN-08 10. Sau COMMIT `CANCELLED`, 12, sổ có SALE −2 và SALE_CANCEL +2. Hủy lần 2 cập nhật **0 dòng** | 1 |
+| 5 | `5-T5` (nếu còn giờ) | Trước COMMIT tab B thấy `CONFIRMED`, RAM-KIN-08 10. Sau COMMIT `CANCELLED`, 12, sổ có SALE −2 và SALE_CANCEL +2. Hủy lần 2 cập nhật **0 dòng** | 1 |
 
 MongoDB và MySQL là hai hệ riêng, nên T1 trên MySQL không làm đổi tồn bên MongoDB. Vì vậy ở bước 4, RAM-KIN-08 bên MongoDB vẫn là 8.
 

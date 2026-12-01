@@ -1,8 +1,7 @@
-      // T4. Lỗi phía server giữa transaction. So với T4 của MySQL: cùng hai loại lỗi, cùng thứ tự.
-// Phần 1: lệnh trừ tồn vi phạm $jsonSchema (tồn >= 0), tương ứng CHECK 3819 của MySQL.
-// Phần 2: ghi sổ hai lần cho cùng dòng, vi phạm unique index, tương ứng UNIQUE 1062 của MySQL.
+// T4. Lỗi phía server giữa transaction. So với T4 của MySQL: cùng lỗi ràng buộc tồn >= 0.
+// Lệnh trừ tồn vi phạm $jsonSchema (tồn >= 0), tương ứng CHECK 3819 của MySQL.
 // Tài liệu MongoDB ghi: thao tác nào trong transaction lỗi thì transaction bị abort.
-// Mỗi phần thử đọc tiếp trong transaction và thử commit, để xem server còn giữ transaction không.
+// Script thử đọc tiếp trong transaction và thử commit để xem server còn giữ transaction không.
 // Đơn DB-DEMO-T4: 1 x RAM-KIN-08 và 5 x SSD-SAM-1000 (chỉ còn 4).
 //
 // Cách chạy: copy từng khối "// ---- Khối N ----" dán vào mongosh rồi Enter, theo thứ tự 0, 1, 2, 3.

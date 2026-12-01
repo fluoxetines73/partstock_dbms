@@ -36,7 +36,7 @@ Ca 5: MySQL gắn `SLEEP` vào trigger sổ biến động rồi runner `KILL CO
 MongoDB mô phỏng bằng cách kết thúc session khi transaction còn mở (chưa `commitTransaction`), nên đây là
 tắt client chứ không phải cắt mạng. Ca 10 cố ý để lại trạng thái sai trong schema/collection dùng một lần.
 
-Để trình diễn tay trên DBeaver và mongosh, dùng [bộ kịch bản dbeaver/](dbeaver/README.md). Bộ đó chạy trên database
+Để trình diễn trước giảng viên (gồm cả lab tự động và thao tác tay), xem bản gọn tại [DEMO.md](DEMO.md). Chi tiết bộ kịch bản DBeaver và mongosh nằm ở [dbeaver/README.md](dbeaver/README.md). Bộ đó chạy trên database
 riêng `partstock_txdemo` và collection `txdemo_*`, gây lỗi bằng ràng buộc thật của schema thay cho trigger.
 
 ## Chạy lại

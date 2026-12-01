@@ -1,10 +1,9 @@
 -- T5. UC08: hủy đơn đã xác nhận rồi COMMIT, sau đó thử hủy lặp. Chỉ demo khi còn giờ.
 -- Đơn có sẵn trong seed: DB-20261105-000001, CONFIRMED, 2 x RAM-KIN-08.
--- Lớp chặn 1: câu đổi trạng thái có điều kiện status = 'CONFIRMED'.
--- Lớp chặn 2: UNIQUE (movement_type, sales_order_line_id) trên stock_movements.
+-- Lớp chặn 1: câu đổi trạng thái có điều kiện status = 'CONFIRMED' (hủy lần 2 cập nhật 0 dòng).
 --
 -- Cách chạy an toàn:
---   * Câu có "[lỗi N]" phải chạy riêng bằng Ctrl+Enter. Các câu khác có thể bôi đen cả khối rồi Alt+X.
+--   * File này không có câu lỗi cố ý, có thể bôi đen từng khối "### A" rồi Alt+X.
 --   * Mỗi khối "### A" tự gán lại biến nó cần, tìm theo mã đơn. Lỡ Disconnect hay mở lại tab
 --     thì chạy lại khối đang làm từ câu đầu tiên của khối.
 --   * ROLLBACK đứng trước mỗi START TRANSACTION để dọn transaction cũ nếu còn (không có thì không làm gì).
