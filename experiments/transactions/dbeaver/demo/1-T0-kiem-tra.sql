@@ -1,6 +1,7 @@
 -- T0. Kiểm tra đích, hai phiên và bất biến ban đầu. Chỉ đọc.
+-- Khi demo chỉ cần câu đầu ở tab A và câu 1 của 0-B-quan-sat.sql ở tab B. Các câu còn lại để tự kiểm trước giờ demo.
 -- Quy ước cho mọi file T*.sql:
---   "### A" là bước chạy ở tab phiên A, "### B" là bước chạy ở tab phiên B (có thể dùng B-quan-sat.sql).
+--   "### A" là bước chạy ở tab phiên A, "### B" là bước chạy ở tab phiên B (có thể dùng 0-B-quan-sat.sql).
 --   Chạy từng câu bằng Ctrl+Enter, theo đúng thứ tự trong file.
 --   "[lỗi N]" đứng trước câu nào thì câu đó sẽ báo lỗi MySQL N. Đây là lỗi cố ý.
 --   "[0 dòng]" đứng trước câu nào thì câu đó chạy được nhưng không cập nhật dòng nào.

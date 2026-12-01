@@ -4,6 +4,11 @@
 // Tài liệu MongoDB ghi: thao tác nào trong transaction lỗi thì transaction bị abort.
 // Mỗi phần thử đọc tiếp trong transaction và thử commit, để xem server còn giữ transaction không.
 // Đơn DB-DEMO-T4: 1 x RAM-KIN-08 và 5 x SSD-SAM-1000 (chỉ còn 4).
+//
+// Cách chạy: copy từng khối "// ---- Khối N ----" dán vào mongosh rồi Enter, theo thứ tự 0, 1, 2, 3.
+// Khối 0 chỉ định nghĩa hàm, không in gì. Khối 2 tự mở transaction, chạy lệnh lỗi, thử đọc tiếp, thử commit
+// và đóng session, nên dán lại khối 2 bao nhiêu lần cũng được. Dòng "DAT" là đúng như mong đợi, "SAI" là khác.
+// Khối 1 báo lỗi trùng khóa (E11000) nghĩa là đơn đã có từ lượt trước, vẫn đi tiếp được.
 
 // ---- Khối 0: hàm dùng chung ----
 function kiem(ok, moTa) { print((ok ? 'DAT  ' : 'SAI  ') + moTa); }
@@ -74,6 +79,10 @@ var so1 = db.getCollection('txdemo_ledger').countDocuments({ line_id: 'DB-T4-L1'
 print('Sau phan 1: don ' + don1 + ', ton ' + JSON.stringify(ton(db, SKUS)) + ', so bien dong dong 1 ' + so1);
 kiem(loi1 !== null, 'server khong cho commit sau loi validator');
 kiem(don1 === 'DRAFT' && JSON.stringify(ton(db, SKUS)) === JSON.stringify(truoc) && so1 === 0, 'phan 1 khong con dau vet');
+
+// =====================================================================================================
+// DỪNG Ở ĐÂY KHI DEMO. Khối 4 và 5 là dự phòng, chỉ chạy khi cô hỏi về lỗi trùng khóa.
+// =====================================================================================================
 
 // ---- Khối 4: Phần 2, ghi sổ hai lần cho cùng dòng, vi phạm unique index ----
 var s2 = db.getMongo().startSession();
