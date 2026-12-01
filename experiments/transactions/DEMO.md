@@ -135,7 +135,7 @@ Trình tự thực hiện:
 | Hạng mục | MySQL 8.4 (InnoDB, `REPEATABLE-READ`) | MongoDB 8.0 (`rs0` một node, `snapshot` / `majority`) |
 |---|---|---|
 | Lab tự động `run.cjs` ([results-local.json](results-local.json)) | **38/38 kiểm tra đạt** qua 10 ca; ca 1–9 giữ nguyên I1, I2, I4; ca 10 không transaction làm gãy I2 và I4 | Kết quả logic và trạng thái ở cả 10 ca khớp hoàn toàn với MySQL; `attempts = 1` ở các ca `withTransaction` |
-| DBeaver & `mongosh` ([log MySQL](dbeaver/evidence/2026-11-30-mysql.txt) · [log MongoDB](dbeaver/evidence/2026-11-30-mongodb.txt)) | Lỗi `3819` ở T4 chỉ rollback câu lệnh lỗi; transaction vẫn mở với thay đổi trước đó cho tới khi `ROLLBACK` | Lỗi `121` ở T4 khiến server **abort luôn transaction**; đọc tiếp và `commitTransaction` bị từ chối với lỗi `251 NoSuchTransaction` |
+| DBeaver & `mongosh` ([chi tiết kịch bản](dbeaver/README.md)) | Lỗi `3819` ở T4 chỉ rollback câu lệnh lỗi; transaction vẫn mở với thay đổi trước đó cho tới khi `ROLLBACK` | Lỗi `121` ở T4 khiến server **abort luôn transaction**; đọc tiếp và `commitTransaction` bị từ chối với lỗi `251 NoSuchTransaction` |
 | Lưu ý phạm vi | Không đo hiệu năng; trigger lỗi ở `run.cjs` chỉ nằm trên schema lab dùng một lần | `rs0` một node (không kiểm chứng failover); ca 5/T7 mô phỏng client ngắt kết nối, chưa kiểm chứng sập server |
 
 [Mã chạy tự động](run.cjs) · [Trigger lỗi MySQL](mysql-faults.sql) · [Kịch bản MongoDB](mongodb.js) · [Kết quả đã lưu](results-local.json) · [Chi tiết DBeaver/mongosh](dbeaver/README.md) · [Báo cáo Transaction](../../docs/report/3-5-transaction.md)

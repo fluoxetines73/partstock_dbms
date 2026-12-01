@@ -16,15 +16,14 @@ dbeaver/
 │   ├── 4-T4-loi-giua-transaction.js   mongosh, dán khối 0 tới 3 (lỗi 121 và 251)
 │   ├── 5-T5-uc08-huy-don.sql          tab A, UC08 hủy đơn và chặn hủy lặp
 │   └── 6-T6-doi-chung-autocommit.sql  tab A (chạy cuối cùng), đối chứng không transaction
-├── evidence/                          log thô của lệnh verify
 ├── lab.cjs                            reset và verify, chạy trong PowerShell
 └── mongodb-reset.js                   lab.cjs dùng khi reset, không mở khi demo
 ```
 
 ## Thứ tự demo và kết quả đúng
 
-Chạy nối tiếp sau **một lần reset**, không reset giữa các ca. Các con số dưới đây lấy từ log `verify`
-ngày 30/11/2026 ([MySQL](evidence/2026-11-30-mysql.txt) · [MongoDB](evidence/2026-11-30-mongodb.txt)).
+Chạy nối tiếp sau **một lần reset**, không reset giữa các ca. Các con số dưới đây lấy từ lượt kiểm chứng `verify`
+ngày 30/11/2026.
 
 | # | File | Kết quả đúng | Phút |
 |---|---|---|---|
@@ -120,8 +119,7 @@ không thay ảnh chụp thao tác trên DBeaver. Lệnh reset lab, nên Disconn
 
 ## Kết quả
 
-Bằng chứng mới nhất đã lưu là lượt `verify` ngày 30/11/2026 trên MySQL 8.4.13 (InnoDB, `REPEATABLE-READ`, `innodb_flush_log_at_trx_commit = 1`) và MongoDB 8.0.34 (`rs0` một node), máy Windows 11 của D — thực hiện trước khi xóa thư mục dự phòng, bao gồm đầy đủ các ca hiện có trong `demo/` (gồm cả `T6`). Log:
-[MySQL](evidence/2026-11-30-mysql.txt) · [MongoDB](evidence/2026-11-30-mongodb.txt). Số liệu tóm tắt ở bảng
+Lượt `verify` ngày 30/11/2026 trên MySQL 8.4.13 (InnoDB, `REPEATABLE-READ`, `innodb_flush_log_at_trx_commit = 1`) và MongoDB 8.0.34 (`rs0` một node), máy Windows 11 của D đều đạt. Chạy `lab.cjs verify` sẽ sinh lại log thô tại `evidence/<ngày>-mysql.txt` và `evidence/<ngày>-mongodb.txt` trên máy. Số liệu tóm tắt ở bảng
 [Thứ tự demo](#thứ-tự-demo-và-kết-quả-đúng) và các ca đối chiếu bổ sung (như chốt giá, thiếu tồn, mất kết nối) nằm trong [lab tự động 10 ca](../README.md).
 
 | Ca | MySQL | MongoDB |
