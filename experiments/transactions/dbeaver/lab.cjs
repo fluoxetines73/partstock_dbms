@@ -3,11 +3,9 @@
 //   node --env-file=.env.docker experiments/transactions/dbeaver/lab.cjs verify
 // reset:  tạo lại database partstock_txdemo trên mysql-lab bằng root (chỉ đúng tên này, cấp SELECT/INSERT/
 //         UPDATE/DELETE cho user lab) và các collection txdemo_* trong MongoDB lab (user lab).
-// verify: chạy các file kịch bản như thao tác tay: MySQL dùng hai kết nối user lab giống hai tab DBeaver,
-//         từng câu một; MongoDB chạy từng file bằng mongosh trong container. Hai lượt, mỗi lượt sau một lần reset:
-//         lượt 1 là các file trong demo/ theo đúng thứ tự trình bày, lượt 2 là mọi ca theo thứ tự đã dùng cho
-//         kết quả trong báo cáo. Ghi log vào evidence/, kiểm các đánh dấu [lỗi N], [0 dòng] và dòng "SAI",
-//         rồi reset lại để lab sạch.
+// verify: chạy toàn bộ các file kịch bản trong demo/ theo đúng thứ tự trình bày: MySQL dùng hai kết nối
+//         user lab giống hai tab DBeaver, từng câu một; MongoDB chạy bằng mongosh trong container.
+//         Ghi log vào evidence/, kiểm các đánh dấu [lỗi N], [0 dòng] và dòng "SAI", rồi reset lại để lab sạch.
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
@@ -21,23 +19,12 @@ const { applyMigrations } = backendRequire('./scripts/setup-catalog.cjs');
 
 const DEMO_DB = 'partstock_txdemo';
 const compose = ['compose', '--env-file', '.env.docker', '-f', 'compose.local.yaml'];
-// Đường dẫn tính từ thư mục này. Lượt 1: đúng thứ tự trình bày. Lượt 2: thứ tự của kết quả trong báo cáo.
+// Đường dẫn tính từ thư mục này, theo đúng thứ tự trình bày trong buổi demo.
 const DEMO_MYSQL = [
   'demo/0-B-quan-sat.sql', 'demo/1-T0-kiem-tra.sql', 'demo/2-T1-uc04-xac-nhan-nhap.sql',
-  'demo/3-T4-loi-giua-transaction.sql', 'demo/5-T5-uc08-huy-don.sql',
+  'demo/3-T4-loi-giua-transaction.sql', 'demo/5-T5-uc08-huy-don.sql', 'demo/6-T6-doi-chung-autocommit.sql',
 ];
 const DEMO_MONGO = ['demo/4-T4-loi-giua-transaction.js'];
-const MYSQL_ORDER = [
-  'demo/0-B-quan-sat.sql', 'demo/1-T0-kiem-tra.sql', 'demo/2-T1-uc04-xac-nhan-nhap.sql',
-  'du-phong/mysql/T2-uc07-chot-gia.sql', 'du-phong/mysql/T3-uc07-thieu-ton.sql',
-  'demo/3-T4-loi-giua-transaction.sql', 'demo/5-T5-uc08-huy-don.sql',
-  'du-phong/mysql/T7-mat-ket-noi.sql', 'du-phong/mysql/T8-savepoint.sql', 'du-phong/mysql/T6-doi-chung-autocommit.sql',
-];
-const MONGO_ORDER = [
-  'du-phong/mongodb/T0-kiem-tra.js', 'du-phong/mongodb/T1-uc04-xac-nhan-nhap.js', 'du-phong/mongodb/T2-uc07-chot-gia.js',
-  'du-phong/mongodb/T3-uc07-thieu-ton.js', 'demo/4-T4-loi-giua-transaction.js', 'du-phong/mongodb/T5-uc08-huy-don.js',
-  'du-phong/mongodb/T7-mat-ket-noi.js', 'du-phong/mongodb/T9-mot-document.js', 'du-phong/mongodb/T6-doi-chung-khong-transaction.js',
-];
 
 function labEnv() {
   const env = process.env;
@@ -186,25 +173,14 @@ async function verify(env) {
   const stamp = new Date().toISOString();
   const header = [
     `Chạy lúc ${stamp} bằng experiments/transactions/dbeaver/lab.cjs verify.`,
-    'Log thô, sinh tự động. Kết quả của chính các file kịch bản trong thư mục này. Hai lượt, mỗi lượt bắt đầu bằng một lần reset;',
-    'trong một lượt các ca chạy nối tiếp theo thứ tự bên dưới, không reset giữa các ca.',
+    'Log thô, sinh tự động. Kết quả của chính các file trong demo/, chạy nối tiếp sau một lần reset.',
   ];
   const mysqlLog = [...header, `MySQL: ${env.LAB_MYSQL_HOST}:${env.LAB_MYSQL_PORT}, database ${DEMO_DB}, user ${env.LAB_MYSQL_USER}, hai kết nối như hai tab DBeaver.`];
   const mongoLog = [...header, 'MongoDB: mongosh trong container mongo-lab, database partstock_lab, user lab, collection txdemo_*.'];
   const failures = [];
-  const passes = [
-    { title: 'Lượt 1: các file trong demo/, đúng thứ tự trình bày', mysqlFiles: DEMO_MYSQL, mongoFiles: DEMO_MONGO },
-    { title: 'Lượt 2: mọi ca, thứ tự của kết quả trong báo cáo', mysqlFiles: MYSQL_ORDER, mongoFiles: MONGO_ORDER },
-  ];
-  for (const pass of passes) {
-    await reset(env);
-    mysqlLog.push(`\n######## ${pass.title} ########`);
-    mongoLog.push(`\n######## ${pass.title} ########`);
-    const before = failures.length;
-    for (const name of pass.mysqlFiles) await runSqlFile(env, name, mysqlLog, failures);
-    for (const name of pass.mongoFiles) runMongoFile(name, mongoLog, failures);
-    for (let i = before; i < failures.length; i += 1) failures[i] = `[${pass.title.split(':')[0]}] ${failures[i]}`;
-  }
+  await reset(env);
+  for (const name of DEMO_MYSQL) await runSqlFile(env, name, mysqlLog, failures);
+  for (const name of DEMO_MONGO) runMongoFile(name, mongoLog, failures);
   const day = stamp.slice(0, 10);
   const dir = resolve(__dirname, 'evidence');
   mkdirSync(dir, { recursive: true });

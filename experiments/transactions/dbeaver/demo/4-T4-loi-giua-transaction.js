@@ -1,15 +1,16 @@
-// T4. Lỗi phía server giữa transaction. So với T4 của MySQL: cùng lỗi ràng buộc tồn >= 0.
-// Lệnh trừ tồn vi phạm $jsonSchema (tồn >= 0), tương ứng CHECK 3819 của MySQL.
-// Tài liệu MongoDB ghi: thao tác nào trong transaction lỗi thì transaction bị abort.
-// Script thử đọc tiếp trong transaction và thử commit để xem server còn giữ transaction không.
-// Đơn DB-DEMO-T4: 1 x RAM-KIN-08 và 5 x SSD-SAM-1000 (chỉ còn 4).
-//
-// Cách chạy: copy từng khối "// ---- Khối N ----" dán vào mongosh rồi Enter, theo thứ tự 0, 1, 2, 3.
-// Khối 0 chỉ định nghĩa hàm, không in gì. Khối 2 tự mở transaction, chạy lệnh lỗi, thử đọc tiếp, thử commit
-// và đóng session, nên dán lại khối 2 bao nhiêu lần cũng được. Dòng "DAT" là đúng như mong đợi, "SAI" là khác.
-// Khối 1 báo lỗi trùng khóa (E11000) nghĩa là đơn đã có từ lượt trước, vẫn đi tiếp được.
+// =============================================================================
+// T4 (MongoDB). Lỗi ràng buộc phía server giữa transaction — đối chiếu với MySQL
+// Mục tiêu:
+//   - Lệnh trừ tồn vi phạm $jsonSchema (tồn >= 0), tương đương lỗi CHECK 3819 ở MySQL.
+//   - Chứng minh server MongoDB tự động abort toàn bộ transaction ngay khi có thao tác lỗi:
+//     mọi lệnh đọc tiếp theo và commitTransaction() đều bị từ chối với mã lỗi 251.
+// Dữ liệu đầu vào:
+//   - Đơn DB-DEMO-T4: 1 x RAM-KIN-08 (đủ tồn) và 5 x SSD-SAM-1000 (chỉ còn 4).
+// Cách chạy:
+//   - Dán lần lượt từng khối (Khối 0 → Khối 3) vào mongosh. Dòng "DAT" là đạt kỳ vọng.
+// =============================================================================
 
-// ---- Khối 0: hàm dùng chung ----
+// ---- Khối 0: khai báo hàm dùng chung ----
 function kiem(ok, moTa) { print((ok ? 'DAT  ' : 'SAI  ') + moTa); }
 function ton(scope, skus) {
   var out = {};
@@ -54,7 +55,7 @@ db.getCollection('txdemo_orders').insertOne({
 var truoc = ton(db, SKUS);
 print('Truoc: ton ' + JSON.stringify(truoc));
 
-// ---- Khối 2: Phần 1, trừ tồn dòng 2 không có điều kiện, vi phạm validator ----
+// ---- Khối 2: trừ tồn dòng 2 không có điều kiện, vi phạm $jsonSchema validator ----
 var s1 = db.getMongo().startSession();
 s1.startTransaction(OPTS);
 var tx1 = s1.getDatabase('partstock_lab');
@@ -72,7 +73,7 @@ try {
 }
 var loi1 = sauLoi(s1, tx1);
 
-// ---- Khối 3: kiểm tra phần 1 ----
+// ---- Khối 3: kiểm tra trạng thái đơn và tồn kho sau lỗi ----
 var don1 = db.getCollection('txdemo_orders').findOne({ _id: 'DB-DEMO-T4' }).status;
 var so1 = db.getCollection('txdemo_ledger').countDocuments({ line_id: 'DB-T4-L1' });
 print('Sau phan 1: don ' + don1 + ', ton ' + JSON.stringify(ton(db, SKUS)) + ', so bien dong dong 1 ' + so1);

@@ -254,10 +254,10 @@ nguyên trạng thái sau ca 1, I1/I2/I4 đúng ở ca 1–9, và ca 10 vi phạ
 Bộ này dùng để trình diễn. MySQL chạy trên DBeaver với hai tab là hai phiên: phiên A làm transaction, phiên B quan sát ở
 chế độ autocommit. MongoDB chạy transaction bằng mongosh, DBeaver mở collection để xem. Dữ liệu là seed 001–003 trên
 database riêng `partstock_txdemo` (MySQL) và collection `txdemo_*` (MongoDB), lỗi được gây bằng chính ràng buộc của schema
-thay cho trigger. Lượt kiểm chứng ngày 27/11/2026 gửi đúng các câu lệnh trong file kịch bản, từng câu một, qua hai kết nối
+thay cho trigger. Lượt kiểm chứng ngày 30/11/2026 gửi đúng các câu lệnh trong file kịch bản, từng câu một, qua hai kết nối
 user lab (MySQL) và mongosh trong container (MongoDB). Mọi kết quả khớp đánh dấu trong file
-([log MySQL](../../experiments/transactions/dbeaver/evidence/2026-11-27-mysql.txt) ·
-[log MongoDB](../../experiments/transactions/dbeaver/evidence/2026-11-27-mongodb.txt)). Ảnh chụp thao tác trên DBeaver
+([log MySQL](../../experiments/transactions/dbeaver/evidence/2026-11-30-mysql.txt) ·
+[log MongoDB](../../experiments/transactions/dbeaver/evidence/2026-11-30-mongodb.txt)). Ảnh chụp thao tác trên DBeaver
 sẽ được bổ sung sau buổi diễn tập.
 
 | Ca | MySQL | MongoDB |

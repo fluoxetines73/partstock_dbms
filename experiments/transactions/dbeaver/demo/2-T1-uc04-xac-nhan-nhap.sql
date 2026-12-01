@@ -1,16 +1,19 @@
--- T1. UC04: xác nhận phiếu nhập trong một transaction rồi COMMIT.
--- Chứng minh: phiếu nháp không đổi tồn. Khi đang xác nhận, phiên B không thấy thay đổi nào.
--- Sau COMMIT, phiên B thấy cùng lúc cả ba phần: trạng thái phiếu, tồn và sổ biến động.
--- Phiếu PN-DEMO-T1: 2 x RAM-KIN-08 và 3 x SSD-KIN-500. Sau reset tồn hai mã là 8 và 8, sổ có 7 dòng.
---
--- Cách chạy an toàn:
---   * Ca này không có câu lỗi cố ý, nên mỗi khối "### A" có thể bôi đen cả khối rồi Alt+X.
---   * Mỗi khối "### A" tự gán lại biến nó cần, tìm theo mã phiếu. Lỡ Disconnect hay mở lại tab
---     thì chạy lại khối đang làm từ câu đầu tiên của khối.
---   * ROLLBACK đứng trước mỗi START TRANSACTION để dọn transaction cũ nếu còn (không có thì không làm gì).
---     Lý do: trong MySQL, START TRANSACTION khi đang có transaction mở sẽ ngầm COMMIT transaction đó.
+-- =============================================================================
+-- T1. UC04: xác nhận phiếu nhập kho trong transaction và COMMIT
+-- Mục tiêu:
+--   - Chứng minh phiếu nháp (DRAFT) không làm thay đổi tồn kho.
+--   - Chứng minh tính cô lập (Isolation): trước khi COMMIT, phiên B không thấy
+--     dữ liệu chưa xác nhận của phiên A.
+--   - Chứng minh tính nguyên tử (Atomicity): sau COMMIT, phiên B thấy đồng thời
+--     cả ba thay đổi (trạng thái phiếu, tồn kho, sổ biến động) và I2 giữ nguyên.
+-- Dữ liệu đầu vào:
+--   - Phiếu PN-DEMO-T1: 2 x RAM-KIN-08 và 3 x SSD-KIN-500 (tồn đầu đều là 8, sổ 7 dòng).
+-- Lưu ý thực thi:
+--   - Đặt ROLLBACK trước START TRANSACTION để bảo đảm không có transaction treo
+--     từ thao tác trước (tránh COMMIT ngầm trong MySQL).
+-- =============================================================================
 
--- ### A: tạo phiếu nháp (một transaction ngắn, giống API tạo nháp). Chỉ cần chạy một lần sau reset.
+-- ### A: tạo phiếu nhập nháp PN-DEMO-T1 (chạy một lần sau reset)
 SET @supplier = (SELECT id FROM suppliers WHERE name = 'Nha cung cap mau A');
 SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08');
 SET @ssd500 = (SELECT id FROM products WHERE sku = 'SSD-KIN-500');
@@ -22,13 +25,13 @@ INSERT INTO purchase_receipt_lines (receipt_id, product_id, quantity, unit_cost)
 VALUES (@receipt, @ram8, 2, 350000), (@receipt, @ssd500, 3, 800000);
 COMMIT;
 
--- ### B: phiếu là DRAFT, tồn chưa đổi, sổ chưa có dòng mới
+-- ### B: xác nhận phiếu ở trạng thái DRAFT, tồn kho và sổ biến động chưa đổi
 SELECT code, status, confirmed_at FROM purchase_receipts WHERE code = 'PN-DEMO-T1';
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku;
 SELECT COUNT(*) AS so_bien_dong FROM stock_movements;
 
--- ### A: mở transaction xác nhận phiếu. CHƯA commit.
+-- ### A: mở transaction xác nhận phiếu nhập (CHƯA COMMIT)
 SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08');
 SET @ssd500 = (SELECT id FROM products WHERE sku = 'SSD-KIN-500');
 SET @receipt = (SELECT id FROM purchase_receipts WHERE code = 'PN-DEMO-T1');
@@ -47,22 +50,22 @@ SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ssd500)
 INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, purchase_receipt_line_id, occurred_at)
 VALUES (@ssd500, 'IMPORT', 3, @after, @line_ssd500, @now);
 
--- ### A: phiên A tự thấy thay đổi của mình: CONFIRMED, tồn tăng 2 và 3, sổ thêm 2 dòng
+-- ### A: trong transaction, phiên A thấy phiếu CONFIRMED, tồn tăng lên 10 và 11, sổ có 9 dòng
 SELECT code, status FROM purchase_receipts WHERE code = 'PN-DEMO-T1';
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku;
 SELECT COUNT(*) AS so_bien_dong FROM stock_movements;
 
--- ### B: phiên B vẫn thấy dữ liệu cũ vì transaction của A chưa commit
+-- ### B: cùng thời điểm, phiên B vẫn thấy DRAFT, tồn 8 và 8, sổ 7 dòng (Isolation)
 SELECT code, status, confirmed_at FROM purchase_receipts WHERE code = 'PN-DEMO-T1';
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku;
 SELECT COUNT(*) AS so_bien_dong FROM stock_movements;
 
--- ### A: COMMIT
+-- ### A: xác nhận kết thúc transaction
 COMMIT;
 
--- ### B: sau COMMIT phiên B thấy đủ ba phần, I2 vẫn rỗng
+-- ### B: sau COMMIT, phiên B thấy đồng bộ cả 3 phần (10, 11, 9 dòng) và I2 rỗng
 SELECT code, status, confirmed_at FROM purchase_receipts WHERE code = 'PN-DEMO-T1';
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-KIN-500') ORDER BY p.sku;

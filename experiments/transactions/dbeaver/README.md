@@ -8,14 +8,14 @@ Hướng dẫn demo tổng hợp (cả script tự động và DBeaver/mongosh) 
 
 ```text
 dbeaver/
-├── demo/                              ← chỉ mở các file này khi demo, theo số thứ tự
+├── demo/                              ← toàn bộ kịch bản demo, mở theo đúng số thứ tự
 │   ├── 0-B-quan-sat.sql               tab B, mở suốt buổi
-│   ├── 1-T0-kiem-tra.sql              tab A, chỉ chạy câu đầu
-│   ├── 2-T1-uc04-xac-nhan-nhap.sql    tab A
-│   ├── 3-T4-loi-giua-transaction.sql  tab A
-│   ├── 4-T4-loi-giua-transaction.js   mongosh, dán khối 0 tới 3
-│   └── 5-T5-uc08-huy-don.sql          tab A, chỉ khi còn giờ
-├── du-phong/                          các ca không demo, mở khi cô hỏi (T2, T3, T6, T7, T8, T9, MongoDB khác)
+│   ├── 1-T0-kiem-tra.sql              tab A, kiểm tra phiên và bất biến đầu
+│   ├── 2-T1-uc04-xac-nhan-nhap.sql    tab A, UC04 xác nhận phiếu nhập
+│   ├── 3-T4-loi-giua-transaction.sql  tab A, UC07 lỗi 3819 giữa transaction
+│   ├── 4-T4-loi-giua-transaction.js   mongosh, dán khối 0 tới 3 (lỗi 121 và 251)
+│   ├── 5-T5-uc08-huy-don.sql          tab A, UC08 hủy đơn và chặn hủy lặp
+│   └── 6-T6-doi-chung-autocommit.sql  tab A (chạy cuối cùng), đối chứng không transaction
 ├── evidence/                          log thô của lệnh verify
 ├── lab.cjs                            reset và verify, chạy trong PowerShell
 └── mongodb-reset.js                   lab.cjs dùng khi reset, không mở khi demo
@@ -23,8 +23,8 @@ dbeaver/
 
 ## Thứ tự demo và kết quả đúng
 
-Chạy nối tiếp sau **một lần reset**, không reset giữa các ca. Các con số dưới đây lấy từ lượt 1 của `verify`
-ngày 30/11/2026, chạy đúng các file và thứ tự này.
+Chạy nối tiếp sau **một lần reset**, không reset giữa các ca. Các con số dưới đây lấy từ log `verify`
+ngày 30/11/2026 ([MySQL](evidence/2026-11-30-mysql.txt) · [MongoDB](evidence/2026-11-30-mongodb.txt)).
 
 | # | File | Kết quả đúng | Phút |
 |---|---|---|---|
@@ -32,7 +32,8 @@ ngày 30/11/2026, chạy đúng các file và thứ tự này.
 | 2 | `2-T1` | Trước COMMIT: tab A thấy `CONFIRMED`, RAM-KIN-08 10, SSD-KIN-500 11, sổ 9 dòng; tab B vẫn thấy `DRAFT`, 8 và 8, 7 dòng. Sau COMMIT tab B thấy 10, 11, 9 dòng, I2 rỗng | 2 |
 | 3 | `3-T4` | Tab B trước: `DRAFT`, RAM-KIN-08 10, SSD-SAM-1000 4. Câu trừ 5 báo **lỗi 3819** `chk_inventory_quantity`. Ngay sau lỗi tab A vẫn thấy `CONFIRMED`, RAM-KIN-08 **9**, 1 dòng SALE; tab B thấy `DRAFT`, 10. Sau ROLLBACK: `DRAFT`, 10, 0 dòng sổ | 1 |
 | 4 | `4-T4` khối 0 tới 3 | `Truoc: ton {"RAM-KIN-08":8,"SSD-SAM-1000":4}`, trong transaction 7. Lệnh trừ báo **code 121**. Đọc tiếp và commit đều bị từ chối với **code 251 NoSuchTransaction**. Sau đó đơn `DRAFT`, tồn 8 và 4, hai dòng `DAT` | 1 |
-| 5 | `5-T5` (nếu còn giờ) | Trước COMMIT tab B thấy `CONFIRMED`, RAM-KIN-08 10. Sau COMMIT `CANCELLED`, 12, sổ có SALE −2 và SALE_CANCEL +2. Hủy lần 2 cập nhật **0 dòng** | 1 |
+| 5 | `5-T5` | Trước COMMIT tab B thấy `CONFIRMED`, RAM-KIN-08 10. Sau COMMIT `CANCELLED`, 12, sổ có SALE −2 và SALE_CANCEL +2. Hủy lần 2 cập nhật **0 dòng** | 1 |
+| 6 | `6-T6` (chạy cuối cùng) | Câu trừ 5 báo **lỗi 3819**, nhưng đơn `DB-DEMO-T6` vẫn `CONFIRMED`, RAM-KIN-08 giảm xuống 11 thiếu `SALE`. I2 trả `RAM-KIN-08` (11 vs 12), I4 trả 2 dòng của `DB-DEMO-T6`. Reset lại lab sau khi xong | 1 |
 
 MongoDB và MySQL là hai hệ riêng, nên T1 trên MySQL không làm đổi tồn bên MongoDB. Vì vậy ở bước 4, RAM-KIN-08 bên MongoDB vẫn là 8.
 
@@ -110,8 +111,7 @@ Lưu vào `evidence/` với tên `<hệ>-<ca>-<bước>.png`, ghi số phiên b�
 node --env-file=.env.docker experiments/transactions/dbeaver/lab.cjs verify
 ```
 
-Lệnh chạy hai lượt, mỗi lượt bắt đầu bằng một lần reset. Lượt 1 chạy các file trong `demo/` đúng thứ tự trình bày.
-Lượt 2 chạy mọi ca theo thứ tự đã dùng cho kết quả trong báo cáo (bảng `DEMO_*` và `*_ORDER` trong [lab.cjs](lab.cjs)).
+Lệnh reset lab rồi chạy tuần tự tất cả các file trong `demo/` (`DEMO_MYSQL` và `DEMO_MONGO` trong [lab.cjs](lab.cjs)) đúng theo thứ tự trình bày.
 MySQL dùng hai kết nối user lab như hai tab DBeaver, gửi từng câu một. Lỗi ở câu có `[lỗi N]` thì ghi lại và chạy tiếp,
 giống Ctrl+Enter. MongoDB chạy từng file bằng mongosh trong container. Lệnh báo FAIL nếu một câu lỗi khác đánh dấu,
 câu `[0 dòng]` cập nhật dòng, hoặc mongosh in dòng `SAI`. Log thô ghi vào `evidence/<ngày>-mysql.txt` và
@@ -120,26 +120,16 @@ không thay ảnh chụp thao tác trên DBeaver. Lệnh reset lab, nên Disconn
 
 ## Kết quả
 
-Ngày 30/11/2026, sau khi sắp lại thư mục và sửa các file `demo/`, `verify` báo PASS cả hai lượt. Log:
-[MySQL](evidence/2026-11-30-mysql.txt) · [MongoDB](evidence/2026-11-30-mongodb.txt). Số liệu lượt 1 ở bảng
-[Thứ tự demo](#thứ-tự-demo-và-kết-quả-đúng).
-
-Bảng dưới là lượt ngày 27/11/2026, trước khi sắp lại thư mục, cùng thứ tự với lượt 2 hiện nay. `verify` báo PASS trên
-MySQL 8.4.13 (InnoDB, `REPEATABLE-READ`, `innodb_flush_log_at_trx_commit = 1`) và MongoDB 8.0.34 (rs0 một node), máy
-Windows 11 của D. Log: [MySQL](evidence/2026-11-27-mysql.txt) · [MongoDB](evidence/2026-11-27-mongodb.txt).
-Chạy nối tiếp sau một lần reset (T2 trước T3, T7 và T8 trước T6).
+Bằng chứng mới nhất đã lưu là lượt `verify` ngày 30/11/2026 trên MySQL 8.4.13 (InnoDB, `REPEATABLE-READ`, `innodb_flush_log_at_trx_commit = 1`) và MongoDB 8.0.34 (`rs0` một node), máy Windows 11 của D — thực hiện trước khi xóa thư mục dự phòng, bao gồm đầy đủ các ca hiện có trong `demo/` (gồm cả `T6`). Log:
+[MySQL](evidence/2026-11-30-mysql.txt) · [MongoDB](evidence/2026-11-30-mongodb.txt). Số liệu tóm tắt ở bảng
+[Thứ tự demo](#thứ-tự-demo-và-kết-quả-đúng) và các ca đối chiếu bổ sung (như chốt giá, thiếu tồn, mất kết nối) nằm trong [lab tự động 10 ca](../README.md).
 
 | Ca | MySQL | MongoDB |
 |---|---|---|
-| T1 | Trong transaction tab A thấy RAM-KIN-08 10, SSD-KIN-500 11, sổ 9 dòng. Tab B vẫn thấy 8, 8, 7 dòng, phiếu `DRAFT`. Sau COMMIT tab B thấy 10, 11, 9 dòng, `CONFIRMED` | Giống: trong transaction 10 và 11, phiên khác 8 và 8. Sau commit sổ 9 dòng |
-| T2 | Dòng đơn chốt 800000, giá hiện hành 850000, RAM-KIN-16 5 → 4 | Giống |
-| T3 | Câu trừ dòng 2 cập nhật 0 dòng. Sau ROLLBACK đơn `DRAFT`, RAM-KIN-08 về 10, 0 dòng sổ | `matchedCount` 0 ở dòng 2, sau abort như MySQL |
-| T4 phần 1 | Lỗi 3819 `chk_inventory_quantity`. Ngay sau lỗi tab A vẫn thấy `CONFIRMED`, RAM-KIN-08 9, 1 dòng SALE. Tab B thấy `DRAFT`, 10. Sau ROLLBACK không còn dấu vết | Lỗi 121 (validator). Đọc tiếp trong transaction và commit đều bị từ chối với lỗi 251 `NoSuchTransaction`, nhãn `TransientTransactionError`. Không còn dấu vết |
-| T4 phần 2 | Lỗi 1062 `uq_movements_order_line`. Transaction vẫn mở với các câu trước. ROLLBACK xóa hết | Lỗi 11000. Sau đó đọc và commit bị từ chối với lỗi 251 như phần 1 |
-| T5 | Hủy đơn: RAM-KIN-08 10 → 12, 1 SALE và 1 SALE_CANCEL. Hủy lần 2 cập nhật 0 dòng. Cố hoàn kho lần nữa bị lỗi 1062, tab A vẫn thấy 14 cho đến khi ROLLBACK. Cuối cùng 12 | Giống: 10 → 12, `matchedCount` 0, lỗi 11000, cuối cùng 12 |
-| T6 | Lỗi 3819 ở dòng 2 nhưng đơn đã `CONFIRMED`, RAM-KIN-08 11. I2 trả RAM-KIN-08 (11 so với tổng sổ 12). I4 trả 2 dòng của DB-DEMO-T6 | Giống: lỗi 121, I2 trả RAM-KIN-08 (11 và 12), I4 trả 2 dòng |
-| T7 | Tab B `KILL CONNECTION` phiên A. Đơn `DRAFT`, RAM-KIN-08 12, 0 dòng sổ | `endSession` khi chưa commit: đơn `DRAFT`, tồn 12, 0 dòng sổ |
-| T8 / T9 | ROLLBACK TO SAVEPOINT giữ dòng 1, bỏ dòng 2. ROLLBACK cuối không để lại phiếu | Một `updateOne` áp dụng cùng lúc ghi chú và dòng nhúng mới |
+| T1 | Trong transaction tab A thấy RAM-KIN-08 10, SSD-KIN-500 11, sổ 9 dòng. Tab B vẫn thấy 8, 8, 7 dòng, phiếu `DRAFT`. Sau COMMIT tab B thấy 10, 11, 9 dòng, `CONFIRMED` | Giống MySQL (trong lab tự động và bản đối chiếu ngày 30/11) |
+| T4 | Lỗi 3819 `chk_inventory_quantity`. Ngay sau lỗi tab A vẫn thấy `CONFIRMED`, RAM-KIN-08 9, 1 dòng SALE. Tab B thấy `DRAFT`, 10. Sau ROLLBACK không còn dấu vết | Lỗi 121 (validator). Đọc tiếp trong transaction và commit đều bị từ chối với lỗi 251 `NoSuchTransaction`, nhãn `TransientTransactionError`. Không còn dấu vết |
+| T5 | Hủy đơn: RAM-KIN-08 10 → 12, 1 SALE và 1 SALE_CANCEL. Hủy lần 2 cập nhật 0 dòng. Cuối cùng 12 | Giống MySQL (tái hiện đầy đủ trong lab tự động) |
+| T6 | Lỗi 3819 ở dòng 2 nhưng đơn đã `CONFIRMED`, RAM-KIN-08 11. I2 trả RAM-KIN-08 (11 so với tổng sổ 12). I4 trả 2 dòng của `DB-DEMO-T6` | Giống MySQL (tái hiện trong ca 10 của lab tự động và log ngày 30/11) |
 
 Khác biệt rút ra ở T4: sau một lệnh lỗi giữa transaction, InnoDB giữ transaction mở với các thay đổi trước đó, ứng dụng
 phải tự ROLLBACK. MongoDB hủy luôn transaction ở phía server, mọi lệnh sau đó trong transaction nhận lỗi 251.
@@ -158,9 +148,7 @@ Trong buổi tập ngày 30/11 trên DBeaver có hai sự cố, đọc lại qua
 
 - Lượt chạy trên là kiểm tra bằng máy qua mysql2 và mongosh, cùng các câu lệnh sẽ gõ trên DBeaver. Ảnh chụp thao tác
   trên DBeaver chưa có. Chưa có thành viên khác chạy lại.
-- Các file trong `du-phong/` giữ nguyên như lượt 27/11: chưa có `ROLLBACK;` trước `START TRANSACTION` và vài file còn dùng
-  `LAST_INSERT_ID()`. Chạy chúng từ đầu, mỗi khối một lần, sau reset.
 - Dán khối vào mongosh chưa được kiểm bằng máy. `verify` chạy cả file bằng `mongosh --file`.
-- MongoDB một node, không kiểm chứng failover. Không đo hiệu năng. T7 chỉ là client mất kết nối, không phải sập server.
+- MongoDB một node, không kiểm chứng failover. Không đo hiệu năng.
 - Model MongoDB ở đây có thêm `txdemo_products`, `txdemo_purchase_receipts` và validator so với lab tự động. Đây là mở
   rộng cho demo, không phải model ứng dụng.

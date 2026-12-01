@@ -99,7 +99,8 @@ Chạy nối tiếp theo đúng thứ tự sau **một lần reset** (không res
 | 2 | [2-T1-uc04-xac-nhan-nhap.sql](dbeaver/demo/2-T1-uc04-xac-nhan-nhap.sql) | Tab A, UC04: tạo phiếu nháp `PN-DEMO-T1`, đối chiếu Isolation trước và sau `COMMIT` |
 | 3 | [3-T4-loi-giua-transaction.sql](dbeaver/demo/3-T4-loi-giua-transaction.sql) | Tab A, UC07: tạo `DB-DEMO-T4`, gây lỗi 3819 giữa chừng và chứng minh InnoDB giữ transaction mở |
 | 4 | [4-T4-loi-giua-transaction.js](dbeaver/demo/4-T4-loi-giua-transaction.js) | `mongosh`, dán lần lượt khối 0 → 3: gây lỗi 121 và quan sát server abort transaction (lỗi 251) |
-| 5 | [5-T5-uc08-huy-don.sql](dbeaver/demo/5-T5-uc08-huy-don.sql) | Tab A (chỉ khi còn giờ), UC08: hủy đơn `DB-20261105-000001` và thử hủy lần 2 |
+| 5 | [5-T5-uc08-huy-don.sql](dbeaver/demo/5-T5-uc08-huy-don.sql) | Tab A, UC08: hủy đơn `DB-20261105-000001` và thử hủy lần 2 |
+| 6 | [6-T6-doi-chung-autocommit.sql](dbeaver/demo/6-T6-doi-chung-autocommit.sql) | Tab A (Auto-commit, chạy cuối cùng): đối chứng không dùng transaction làm gãy I2 và I4 |
 
 Trình tự thực hiện:
 
@@ -117,14 +118,17 @@ Trình tự thực hiện:
    - Dán lần lượt **Khối 0 → Khối 3** của `4-T4-loi-giua-transaction.js` vào `mongosh`. Lưu ý MongoDB độc lập với MySQL nên `RAM-KIN-08` bên MongoDB bắt đầu từ `8`.
    - Lệnh trừ `SSD-SAM-1000` báo **code 121** (`$jsonSchema` validator). Ngay sau đó, cả lệnh đọc tiếp trong transaction lẫn `commitTransaction()` đều bị từ chối với **code 251 `NoSuchTransaction`** (nhãn `TransientTransactionError`).
    - Khối 3 kiểm tra lại đơn vẫn `DRAFT`, tồn `8` và `4`, in hai dòng `DAT`.
-5. **T5 — Hủy đơn và chặn hủy lặp (UC08, nếu còn giờ):**
+5. **T5 — Hủy đơn và chặn hủy lặp (UC08):**
    - Hủy đơn `DB-20261105-000001` (`CONFIRMED`, `2 × RAM-KIN-08`) trong transaction: trước `COMMIT`, tab B vẫn thấy `CONFIRMED`, tồn `10`; sau `COMMIT`, đơn thành `CANCELLED`, tồn tăng lên `12`, sổ có `SALE -2` và `SALE_CANCEL +2`.
    - Chạy khối hủy lần 2 (`WHERE id = @order AND status = 'CONFIRMED'`) → cập nhật **0 dòng**.
+6. **T6 — Đối chứng không dùng transaction (chạy cuối cùng):**
+   - Giữ tab A ở chế độ `autocommit = 1` (không dùng `START TRANSACTION`) và chạy `6-T6-doi-chung-autocommit.sql` cho đơn `DB-DEMO-T6`.
+   - Khi câu trừ `SSD-SAM-1000` báo **lỗi 3819**, các câu trước đó đã tự commit: đơn thành `CONFIRMED`, tồn `RAM-KIN-08` giảm từ `12` xuống `11` nhưng thiếu biến động `SALE`, làm truy vấn **I2** (trả `RAM-KIN-08`, 11 vs tổng sổ 12) và **I4** (trả 2 dòng của `DB-DEMO-T6`) đều bị vi phạm.
+   - Chạy lại `node --env-file=.env.docker experiments/transactions/dbeaver/lab.cjs reset` sau khi kết thúc để trả dữ liệu về trạng thái sạch.
 
 **Quy tắc an toàn khi chạy DBeaver:**
 - Câu có `-- [lỗi N]` luôn chạy riêng bằng **`Ctrl+Enter`**; các khối khác có thể bôi đen rồi **`Alt+X`**.
 - Mỗi khối `### A` trong `dbeaver/demo/` đã đặt sẵn `ROLLBACK;` trước `START TRANSACTION` và tự tra biến `@` theo mã chứng từ, nên có thể chạy lại khối đang làm nếu lỡ `Disconnect`.
-- Các ca dự phòng khi giảng viên hỏi thêm (`T2` chốt giá, `T3` thiếu tồn, `T6` đối chứng không transaction, `T7` mất kết nối, `T8` savepoint, `T9` một document) nằm trong [dbeaver/du-phong/](dbeaver/du-phong/).
 
 ## Kết quả cần quan sát
 

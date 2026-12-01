@@ -1,16 +1,17 @@
--- T4. Lỗi ràng buộc phía server giữa transaction. Đây là điểm so sánh chính với MongoDB.
--- InnoDB chỉ hoàn tác câu bị lỗi. Transaction vẫn mở và các câu trước đó vẫn còn,
--- cho đến khi phiên A tự gửi ROLLBACK. Nếu gửi nhầm COMMIT thì dữ liệu dở dang sẽ được lưu.
--- Đơn DB-DEMO-T4: 1 x RAM-KIN-08 và 5 x SSD-SAM-1000 (chỉ còn 4).
---
--- Cách chạy an toàn:
---   * Câu có "[lỗi 3819]" phải chạy riêng bằng Ctrl+Enter. Các câu khác có thể bôi đen cả khối rồi Alt+X.
---   * Mỗi khối "### A" tự gán lại biến nó cần, tìm theo mã đơn. Lỡ Disconnect hay mở lại tab
---     thì chạy lại khối đang làm từ câu đầu tiên của khối.
---   * ROLLBACK đứng trước mỗi START TRANSACTION để dọn transaction cũ nếu còn (không có thì không làm gì).
---     Lý do: trong MySQL, START TRANSACTION khi đang có transaction mở sẽ ngầm COMMIT transaction đó.
+-- =============================================================================
+-- T4 (MySQL). Lỗi ràng buộc phía server giữa transaction — đối chiếu với MongoDB
+-- Mục tiêu:
+--   - Minh họa cơ chế xử lý lỗi của InnoDB: khi một câu lệnh vi phạm ràng buộc
+--     CHECK (lỗi 3819), InnoDB chỉ hoàn tác riêng câu lệnh lỗi; transaction vẫn
+--     mở và các thay đổi trước đó vẫn còn hiệu lực cho đến khi gọi ROLLBACK.
+-- Dữ liệu đầu vào:
+--   - Đơn DB-DEMO-T4: 1 x RAM-KIN-08 (đủ tồn) và 5 x SSD-SAM-1000 (chỉ còn 4).
+-- Lưu ý thực thi:
+--   - Chạy riêng câu có đánh dấu "-- [lỗi 3819]" bằng Ctrl+Enter để không kích hoạt
+--     chế độ tự rollback script của công cụ SQL.
+-- =============================================================================
 
--- ### A: tạo đơn nháp. Chỉ cần chạy một lần sau reset. Báo lỗi trùng mã DB-DEMO-T4 nghĩa là đơn đã có, đi tiếp.
+-- ### A: tạo đơn bán nháp DB-DEMO-T4 (chạy một lần sau reset)
 SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08');
 SET @ssd1000 = (SELECT id FROM products WHERE sku = 'SSD-SAM-1000');
 ROLLBACK;
@@ -21,15 +22,14 @@ INSERT INTO sales_order_lines (order_id, product_id, quantity, unit_price)
 VALUES (@order, @ram8, 1, 420000), (@order, @ssd1000, 5, 1990000);
 COMMIT;
 
--- ### B: đơn DB-DEMO-T4 là DRAFT, có 2 dòng, tồn chưa đổi
+-- ### B: đơn DB-DEMO-T4 ở trạng thái DRAFT với 2 dòng, tồn kho chưa đổi
 SELECT o.code, o.status, COUNT(l.id) AS so_dong_don
 FROM sales_orders o LEFT JOIN sales_order_lines l ON l.order_id = o.id
 WHERE o.code = 'DB-DEMO-T4' GROUP BY o.code, o.status;
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku;
 
--- ### A: Phần 1. Dòng 1 thành công, dòng 2 trừ tồn không có điều kiện nên vi phạm CHECK tồn >= 0.
--- Câu UPDATE sales_orders phải báo cập nhật 1 dòng. Bôi đen từ SET @ram8 tới hết câu INSERT rồi Alt+X được.
+-- ### A: mở transaction xác nhận đơn; dòng 1 (RAM-KIN-08) trừ tồn và ghi sổ thành công
 SET @ram8 = (SELECT id FROM products WHERE sku = 'RAM-KIN-08');
 SET @ssd1000 = (SELECT id FROM products WHERE sku = 'SSD-SAM-1000');
 SET @order = (SELECT id FROM sales_orders WHERE code = 'DB-DEMO-T4');
@@ -43,25 +43,25 @@ SET @after = (SELECT quantity_on_hand FROM inventory WHERE product_id = @ram8);
 INSERT INTO stock_movements (product_id, movement_type, quantity_delta, quantity_after, sales_order_line_id, occurred_at)
 VALUES (@ram8, 'SALE', -1, @after, @line1, @now);
 
--- ### A: câu lỗi. Click vào câu UPDATE bên dưới rồi Ctrl+Enter.
+-- ### A: câu lệnh lỗi — trừ 5 trên SSD-SAM-1000 (chỉ còn 4) vi phạm CHECK chk_inventory_quantity
 -- [lỗi 3819]
 UPDATE inventory SET quantity_on_hand = quantity_on_hand - 5 WHERE product_id = @ssd1000;
 
--- ### A: ngay sau lỗi, phiên A vẫn thấy đơn CONFIRMED, RAM-KIN-08 đã giảm 1 và 1 dòng SALE
+-- ### A: ngay sau lỗi 3819, transaction vẫn mở: phiên A thấy đơn CONFIRMED, RAM-KIN-08 giảm 1 và 1 dòng SALE
 SELECT code, status FROM sales_orders WHERE code = 'DB-DEMO-T4';
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku;
 SELECT COUNT(*) AS so_sale_dong_1 FROM stock_movements WHERE sales_order_line_id = @line1;
 
--- ### B: phiên B vẫn thấy đơn DRAFT và tồn cũ, vì transaction của A chưa kết thúc
+-- ### B: phiên B vẫn thấy đơn DRAFT và tồn cũ do transaction của phiên A chưa kết thúc
 SELECT code, status FROM sales_orders WHERE code = 'DB-DEMO-T4';
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku;
 
--- ### A: phiên A tự ROLLBACK
+-- ### A: ứng dụng chủ động ROLLBACK toàn bộ transaction
 ROLLBACK;
 
--- ### B: sau ROLLBACK không còn dấu vết
+-- ### B: sau ROLLBACK, mọi thay đổi dở dang đều được hoàn nguyên hoàn toàn
 SELECT code, status, confirmed_at FROM sales_orders WHERE code = 'DB-DEMO-T4';
 SELECT p.sku, i.quantity_on_hand FROM inventory i JOIN products p ON p.id = i.product_id
 WHERE p.sku IN ('RAM-KIN-08', 'SSD-SAM-1000') ORDER BY p.sku;
